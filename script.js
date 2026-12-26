@@ -82,7 +82,7 @@ const TF_ALL   = [...TF_MARU, ...TF_BATSU];
  * どのモジュールからも `state.xxx = ...` の形でプロパティを更新する。
  */
 const state = {
-  dataset: [],
+  dataset: [],            // 現在出題中の問題（絞り込み・並び替え後）。各問の no は変更しない
   progressIndex: 0,      // 最も先まで進んだ未回答位置
   viewIndex: 0,           // 現在表示中の位置
   answeredOnce: false,
@@ -91,11 +91,10 @@ const state = {
   imageMap: {},           // key: quiz.no -> base64 data URL
   reviewQueue: [],        // 復習モード中の誤答問題インデックス列
   isReviewMode: false,
-  savedProgressIndex: 0,
   isShuffled: false,
   checkMap: {},           // key: quiz.no -> bool
   isCheckMode: false,     // チェック済み問題のみ演習モード
-  fullDataset: [],        // チェックモード前のフルデータセット退避用
+  fullDataset: [],        // 元の順序の全問題（localStorage に保存されるのは常にこちら）
   currentThemeId: 'dark',
   currentFontId: 'default',
 };
@@ -129,24 +128,52 @@ function saveProgress(){
     localStorage.setItem(STORAGE_KEY, JSON.stringify({
       statusMap: state.statusMap,
       progressIndex: state.progressIndex,
+      order: state.dataset.map(q => q.no),
+      isCheckMode: state.isCheckMode,
+      isShuffled: state.isShuffled,
+      reviewQueue: state.isReviewMode ? state.reviewQueue : [],
     }));
   } catch(e){}
 }
+
+/**
+ * 保存済みの進捗（出題順・モード・復習状況を含む）を復元する。
+ * 現在の問題データと整合しない場合は何も変更せず false を返す。
+ */
 function loadProgress(){
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return false;
-    const parsed = JSON.parse(raw);
-    if (!parsed.statusMap) return false;
+    const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY));
+    if (!parsed || !parsed.statusMap) return false;
+
+    const byNo = new Map(state.fullDataset.map(q => [q.no, q]));
+    // 旧形式の進捗には order がないため、元の順序とみなす
+    const order = Array.isArray(parsed.order) ? parsed.order : [...byNo.keys()];
+    const valid = order.length > 0
+      && new Set(order).size === order.length
+      && (parsed.isCheckMode || order.length === byNo.size)
+      && Object.keys(parsed.statusMap).length === order.length
+      && order.every(no => byNo.has(no) && Array.isArray((parsed.statusMap[no] || {}).shuffled));
+    if (!valid) return false;
+
+    state.dataset = order.map(no => byNo.get(no));
     state.statusMap = parsed.statusMap;
-    state.progressIndex = parsed.progressIndex || 0;
+    state.progressIndex = Math.min(Math.max(Number(parsed.progressIndex) || 0, 0), order.length);
+    state.isCheckMode = !!parsed.isCheckMode;
+    state.isShuffled = !!parsed.isShuffled;
+    state.reviewQueue = (parsed.reviewQueue || []).filter(i => i in state.dataset);
+    state.isReviewMode = state.reviewQueue.length > 0;
     return true;
   } catch(e){ return false; }
 }
 
 // --- 問題データセット ---
 function saveDataset(){
-  try { localStorage.setItem(DATA_KEY, JSON.stringify(state.dataset)); } catch(e){}
+  try {
+    localStorage.setItem(DATA_KEY, JSON.stringify(state.fullDataset));
+    return true;
+  } catch(e){
+    return false;
+  }
 }
 function loadDatasetRaw(){
   try { return localStorage.getItem(DATA_KEY); } catch(e){ return null; }
@@ -186,15 +213,18 @@ function loadSavedSets(){
     return raw ? JSON.parse(raw) : {};
   } catch(e){ return {}; }
 }
+function saveSets(sets){
+  try { localStorage.setItem(SETS_KEY, JSON.stringify(sets)); } catch(e){}
+}
 function saveSetToStorage(name, nos){
   const sets = loadSavedSets();
   sets[name] = nos;
-  try { localStorage.setItem(SETS_KEY, JSON.stringify(sets)); } catch(e){}
+  saveSets(sets);
 }
 function deleteSet(name){
   const sets = loadSavedSets();
   delete sets[name];
-  try { localStorage.setItem(SETS_KEY, JSON.stringify(sets)); } catch(e){}
+  saveSets(sets);
 }
 
 // --- テーマ ---
@@ -264,18 +294,22 @@ function importAllData(jsonStr){
   } catch(e){
     throw new Error('ファイルの形式が正しくありません（JSONとして読み取れませんでした）。');
   }
-  if (!parsed || typeof parsed !== 'object' || !parsed.data) {
+  if (!parsed || typeof parsed !== 'object' || !parsed.data || typeof parsed.data[DATA_KEY] !== 'string') {
     throw new Error('バックアップファイルの内容が正しくありません。');
   }
-  BACKUP_KEYS.forEach(k => {
-    try {
-      if (Object.prototype.hasOwnProperty.call(parsed.data, k)) {
-        localStorage.setItem(k, parsed.data[k]);
-      } else {
-        localStorage.removeItem(k);
-      }
-    } catch(e){}
+  const writeAll = data => BACKUP_KEYS.forEach(k => {
+    localStorage.removeItem(k);
+    if (typeof data[k] === 'string') localStorage.setItem(k, data[k]);
   });
+  const before = JSON.parse(exportAllData()).data;
+  try {
+    writeAll(parsed.data);
+  } catch(e){
+    // 途中で失敗したら元の状態に戻す
+    BACKUP_KEYS.forEach(k => localStorage.removeItem(k));
+    writeAll(before);
+    throw new Error('復元に失敗しました（容量超過の可能性）。元のデータはそのまま残しています。');
+  }
 }
 
 // ==== parser.js ====
@@ -329,7 +363,7 @@ function csvEscapeField(value, delim){
 /**
  * TSV/CSVテキストを問題データセット配列にパースする。
  * 列の並び：チェック(0/1,任意), 問題文, 解説(任意), 正解, 誤答1, 誤答2…
- * チェック列があった場合は state.checkMap を上書きして保存する。
+ * 戻り値の checkMap は、チェック列がなかった場合は null。
  */
 function parseDataset(raw, hasHeader, hasExplain){
   const delim = raw.includes('\t') ? '\t' : ',';
@@ -370,14 +404,47 @@ function parseDataset(raw, hasHeader, hasExplain){
 
   if (list.length === 0) throw new Error('有効な問題行が見つかりませんでした。列の並びを確認してください。');
 
-  // チェック列があったデータならcheckMapを上書き
+  // チェック列があったデータなら checkMap も返す
   const hasCheckCol = dataRows.some(cols => cols[0] === '0' || cols[0] === '1');
-  if (hasCheckCol) {
-    state.checkMap = newCheckMap;
-    saveCheckMap();
-  }
+  return { list, checkMap: hasCheckCol ? newCheckMap : null };
+}
 
-  return list;
+/**
+ * 問題データの差し替え時に、旧 no → 新 no の対応表を作る。
+ * 問題文が一致するものを優先し、問題数が同じなら残りは「同じ位置の問題文が編集された」とみなす。
+ */
+function buildNoRemap(oldList, newList){
+  const remap = {};
+  const unused = new Set(newList.map(q => q.no));
+  const noByText = new Map();
+  newList.forEach(q => {
+    if (!noByText.has(q.question)) noByText.set(q.question, []);
+    noByText.get(q.question).push(q.no);
+  });
+  oldList.forEach(q => {
+    const candidates = noByText.get(q.question);
+    if (candidates && candidates.length > 0) {
+      remap[q.no] = candidates.shift();
+      unused.delete(remap[q.no]);
+    }
+  });
+  if (oldList.length === newList.length) {
+    oldList.forEach((q, i) => {
+      const no = newList[i].no;
+      if (!remap[q.no] && unused.has(no)) {
+        remap[q.no] = no;
+        unused.delete(no);
+      }
+    });
+  }
+  return remap;
+}
+
+/** no をキーにしたマップを対応表に従って付け替える（対応先のないものは捨てる） */
+function remapKeys(map, remap){
+  const result = {};
+  Object.keys(map).forEach(no => { if (remap[no]) result[remap[no]] = map[no]; });
+  return result;
 }
 
 // ==== quizLogic.js ====
@@ -580,7 +647,27 @@ function formatRichText(s){
   return html;
 }
 
+/** 未回答かつまだ到達していない問題は、一覧から選べない */
+function isLocked(idx){
+  return state.statusMap[state.dataset[idx].no].status === 'unanswered' && idx > state.progressIndex;
+}
+
+/** 表示中の問題を一覧で強調し、一覧の表示範囲に入るようスクロールする */
+function markCurrentStub(){
+  stubList.querySelectorAll('.stub.current').forEach(el => el.classList.remove('current'));
+  const q = state.dataset[state.viewIndex];
+  const el = q && document.getElementById(`stub-${q.no}`);
+  if (!el) return;
+  el.classList.add('current');
+  // scrollIntoView はページ全体も動かすため、一覧の中だけをスクロールする
+  const box = stubList.getBoundingClientRect();
+  const rect = el.getBoundingClientRect();
+  if (rect.top < box.top) stubList.scrollTop -= box.top - rect.top;
+  else if (rect.bottom > box.bottom) stubList.scrollTop += rect.bottom - box.bottom;
+}
+
 function renderSidebar(){
+  const scrollTop = stubList.scrollTop;
   stubList.innerHTML = '';
   const answered = answeredCount();
   const incorrectCount = state.dataset.filter(q => state.statusMap[q.no].status === 'incorrect').length;
@@ -600,9 +687,7 @@ function renderSidebar(){
     if (rec.status === 'correct') div.classList.add('is-correct');
     if (rec.status === 'incorrect') div.classList.add('is-incorrect');
 
-    const locked = rec.status === 'unanswered'
-      && (state.isReviewMode ? !state.reviewQueue.includes(idx) : idx !== state.progressIndex);
-    if (locked) div.classList.add('locked');
+    if (isLocked(idx)) div.classList.add('locked');
 
     const snippet = q.question.length > 12 ? q.question.slice(0, 12) + '…' : q.question;
     const checked = !!state.checkMap[q.no];
@@ -626,10 +711,7 @@ function renderSidebar(){
     });
 
     div.onclick = () => {
-      if (rec.status !== 'unanswered' || idx === state.progressIndex) {
-        state.viewIndex = idx;
-        renderCard(idx);
-      }
+      if (!isLocked(idx)) renderCard(idx);
     };
     stubList.appendChild(div);
   });
@@ -637,6 +719,9 @@ function renderSidebar(){
   // サイドバー再描画のたびに、検索中であればフィルタを再適用する
   const searchInput = document.getElementById('stubSearchInput');
   if (searchInput && searchInput.value) filterStubs(searchInput.value);
+
+  stubList.scrollTop = scrollTop;
+  markCurrentStub();
 }
 
 /** 問題文の部分一致でサイドバーの問題一覧を絞り込む（データ自体は変更しない） */
@@ -698,36 +783,29 @@ function renderEndScreen(){
       document.getElementById('checkIncorrectBtn').disabled = true;
     };
   }
-  document.querySelectorAll('.stub.current').forEach(el => el.classList.remove('current'));
+  markCurrentStub();
 }
 
 function renderCard(idx){
-  // 前の問題のキーハンドラをクリア
-  if (cardEl._keyHandler) {
-    document.removeEventListener('keydown', cardEl._keyHandler);
-    cardEl._keyHandler = null;
-  }
   if (state.dataset.length === 0) {
-    cardEl.innerHTML = `<div class="empty-state"><div class="display">問題がありません</div><div>右上の「問題を編集」からデータを追加してください。</div></div>`;
+    cardEl.innerHTML = `<div class="empty-state"><div class="display">問題がありません</div><div>右上の「設定」からデータを追加してください。</div></div>`;
     return;
   }
+  state.viewIndex = idx;
   if (idx >= state.dataset.length) {
     renderEndScreen();
     return;
   }
 
-  state.viewIndex = idx;
   const q = state.dataset[idx];
   const rec = state.statusMap[q.no];
   const pct = Math.round((answeredCount() / state.dataset.length) * 100);
 
-  document.querySelectorAll('.stub').forEach(el => el.classList.remove('current'));
-  const stubEl = document.getElementById(`stub-${q.no}`);
-  if (stubEl) stubEl.classList.add('current');
+  markCurrentStub();
 
   const imageUrl = state.imageMap[q.no];
   const imageHtml = imageUrl
-    ? `<div class="image-wrap"><img src="${imageUrl}" alt=""></div>`
+    ? `<div class="image-wrap"><img src="${escapeHtml(imageUrl)}" alt=""></div>`
     : `<div class="image-wrap hidden"></div>`;
 
   const isReview = rec.status !== 'unanswered';
@@ -755,11 +833,13 @@ function renderCard(idx){
     : '';
 
   // ◀ 前へ：viewIndex > 0 かつ 1つ前が回答済みか現在地まで
-  const canPrev = state.viewIndex > 0;
+  const canPrev = state.isReviewMode
+    ? state.reviewQueue.indexOf(state.viewIndex) > 0
+    : state.viewIndex > 0;
   // ▶ 次へ：回答済みで次がある、または未回答で回答後（progressIndex が進んでいる）
-  const canNext = state.isReviewMode
+  const canNext = isReview || (state.isReviewMode
     ? state.reviewQueue.indexOf(state.viewIndex) < state.reviewQueue.length - 1
-    : state.viewIndex < state.progressIndex;
+    : state.viewIndex < state.progressIndex);
 
   cardEl.innerHTML = `
     <div class="progress-row">
@@ -807,23 +887,6 @@ function renderCard(idx){
   // チェックボックス
   const ck = cardEl.querySelector('.q-checkbox');
   if (ck) ck.addEventListener('change', () => toggleCheck(q.no));
-
-  // 数字キー入力で選択肢をクリック（未回答時のみ、PCフォーカス不要）
-  if (!isReview) {
-    const keyHandler = (e) => {
-      const n = parseInt(e.key);
-      if (isNaN(n) || n < 1) return;
-      const btn = cardEl.querySelector(`.opt[data-idx="${n - 1}"]`);
-      if (btn && !btn.disabled) btn.click();
-    };
-    document.addEventListener('keydown', keyHandler);
-    // 次の問題に移ったらリスナーを外す
-    cardEl._keyHandler = keyHandler;
-  }
-  if (cardEl._keyHandler && isReview) {
-    document.removeEventListener('keydown', cardEl._keyHandler);
-    cardEl._keyHandler = null;
-  }
 }
 
 // ==== answer.js ====
@@ -883,12 +946,19 @@ function confirmAnswer(btn, value, q, rec, displayAnswer){
   if (nextBtn) nextBtn.disabled = false;
 }
 
+function isUnanswered(idx){
+  return state.statusMap[state.dataset[idx].no].status === 'unanswered';
+}
+
 /** 誤答問題だけを順番に振り返る復習モードを開始する（選択肢を再シャッフルし未回答に戻す） */
 function startIncorrectReview(){
-  state.reviewQueue = state.dataset
-    .map((q, i) => ({ q, i }))
-    .filter(({ q }) => state.statusMap[q.no].status === 'incorrect')
-    .map(({ i }) => i);
+  // 復習中に押された場合は、未回答のまま残っている復習問題も引き継ぐ
+  const pending = state.isReviewMode ? state.reviewQueue.filter(isUnanswered) : [];
+  const queue = state.dataset
+    .map((q, i) => i)
+    .filter(i => state.statusMap[state.dataset[i].no].status === 'incorrect' || pending.includes(i));
+  if (queue.length === 0) return;
+  state.reviewQueue = queue;
 
   state.reviewQueue.forEach(i => {
     const q = state.dataset[i];
@@ -906,8 +976,6 @@ function startIncorrectReview(){
   });
 
   state.isReviewMode = true;
-  state.savedProgressIndex = state.progressIndex; // 現在地を退避
-  state.progressIndex = state.reviewQueue[0];
   state.viewIndex = state.reviewQueue[0];
   saveProgress();
   renderSidebar();
@@ -926,20 +994,19 @@ function handlePrev(){
 function handleNext(){
   if (state.isReviewMode) {
     const pos = state.reviewQueue.indexOf(state.viewIndex);
-    if (pos !== -1 && pos + 1 < state.reviewQueue.length) {
-      const next = state.reviewQueue[pos + 1];
-      state.viewIndex = next;
-      state.progressIndex = next;
+    // 次の問題へ。末尾まで来たら、飛ばした未回答の問題に戻る
+    const next = pos !== -1 && pos + 1 < state.reviewQueue.length
+      ? state.reviewQueue[pos + 1]
+      : state.reviewQueue.find(isUnanswered);
+    if (next !== undefined) {
       renderCard(next);
     } else {
-      // 復習キュー終了 → progressIndex を元に戻して通常フローへ
+      // 復習キュー終了 → 通常フローの現在地へ戻る
       state.isReviewMode = false;
       state.reviewQueue = [];
-      state.progressIndex = state.savedProgressIndex;
-      state.viewIndex = state.progressIndex;
       saveProgress();
-      renderSidebar();
       renderCard(state.progressIndex);
+      renderSidebar();
     }
     return;
   }
@@ -963,6 +1030,35 @@ function markIncorrectChecked(){
   renderSidebar();
   updateCheckModeBtn();
   return count;
+}
+
+// ==== keyboard.js ====
+// keyboard.js
+// キーボード操作（数字：選択・確定／Enter・→：次へ／←：前へ／Esc：設定を閉じる）。
+
+function handleKeydown(e){
+  if (e.repeat || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (!editorOverlay.classList.contains('hidden')) {
+    if (e.key === 'Escape') closeEditor();
+    return;
+  }
+  if (e.target.closest('input, textarea, select')) return;
+
+  const clickNav = id => {
+    const btn = document.getElementById(id);
+    if (btn && !btn.disabled) btn.click();
+  };
+  if (/^[1-9]$/.test(e.key)) {
+    const btn = cardEl.querySelector(`.opt[data-idx="${Number(e.key) - 1}"]`);
+    if (btn && !btn.disabled) btn.click();
+  } else if (e.key === 'ArrowLeft') {
+    clickNav('prevBtn');
+  } else if (e.key === 'ArrowRight') {
+    clickNav('nextBtn');
+  } else if (e.key === 'Enter' && state.answeredOnce && !e.target.closest('button')) {
+    // ボタンにフォーカスがあるときは、ブラウザ標準のクリック動作に任せる
+    clickNav('nextBtn');
+  }
 }
 
 // ==== checkMode.js ====
@@ -997,11 +1093,11 @@ function toggleCheck(no){
 function updateCheckModeBtn(){
   const btn = document.getElementById('checkModeBtn');
   if (!btn) return;
-  const n = state.dataset.filter(q => state.checkMap[q.no]).length;
   if (state.isCheckMode) {
     btn.classList.add('active');
-    btn.textContent = `チェックモード中 (${n})`;
+    btn.textContent = `チェックモード中 (${state.dataset.length})`;
   } else {
+    const n = state.dataset.filter(q => state.checkMap[q.no]).length;
     btn.classList.remove('active');
     btn.textContent = n > 0 ? `チェック問題のみ (${n})` : 'チェック問題のみ';
   }
@@ -1015,16 +1111,26 @@ function toggleCheckMode(){
       return;
     }
     if (!confirm(`チェック済み ${checked.length} 問のみで演習を開始しますか？`)) return;
-    state.fullDataset = state.dataset;
-    state.dataset = checked.map((q, i) => ({ ...q, no: String(i + 1) }));
+    state.dataset = checked;
     state.isCheckMode = true;
   } else {
     if (!confirm('チェックモードを解除すると回答はリセットされます。続けますか？')) return;
-    state.dataset = state.fullDataset;
+    state.dataset = arrange(state.fullDataset);
     state.isCheckMode = false;
   }
   updateCheckModeBtn();
   restart(true);
+}
+
+/** 現在のシャッフル設定に従って並べた新しい配列を返す（元の配列・no は変更しない） */
+function arrange(list){
+  return state.isShuffled ? shuffle([...list]) : [...list];
+}
+
+function updateShuffleBtn(){
+  const btn = document.getElementById('shuffleBtn');
+  btn.classList.toggle('active', state.isShuffled);
+  btn.textContent = state.isShuffled ? 'シャッフル中' : 'シャッフル';
 }
 
 function toggleShuffle(){
@@ -1033,26 +1139,10 @@ function toggleShuffle(){
     : 'シャッフルすると回答はリセットされます。続けますか？';
   if (!confirm(msg)) return;
   state.isShuffled = !state.isShuffled;
-  const btn = document.getElementById('shuffleBtn');
-  if (state.isShuffled) {
-    // データセットをシャッフルして再スタート
-    const shuffled = [...state.dataset];
-    shuffle(shuffled);
-    // no を振り直して順番を保持
-    shuffled.forEach((q, i) => { q.no = String(i + 1); });
-    state.dataset = shuffled;
-    btn.classList.add('active');
-    btn.textContent = 'シャッフル中';
-  } else {
-    // 元の順序に戻す（保存データから再ロード）
-    try {
-      const raw = loadDatasetRaw();
-      if (raw) state.dataset = JSON.parse(raw);
-    } catch(e){}
-    state.dataset.forEach((q, i) => { q.no = String(i + 1); });
-    btn.classList.remove('active');
-    btn.textContent = 'シャッフル';
-  }
+  // 出題対象は変えずに、元の順序へ戻してから並べ直す
+  const active = new Set(state.dataset.map(q => q.no));
+  state.dataset = arrange(state.fullDataset.filter(q => active.has(q.no)));
+  updateShuffleBtn();
   restart(true);
 }
 
@@ -1061,9 +1151,9 @@ function toggleShuffle(){
 // 問題ごとの画像割り当て（アップロード・プレビュー・選択肢の生成）。
 
 function populateImgNoSelect(){
-  imgNoSelect.innerHTML = state.dataset.map((q, i) => {
+  imgNoSelect.innerHTML = state.fullDataset.map(q => {
     const label = q.question.length > 20 ? q.question.slice(0, 12) + '…' : q.question;
-    return `<option value="${escapeHtml(q.no)}">Q${i + 1}：${escapeHtml(label)}</option>`;
+    return `<option value="${escapeHtml(q.no)}">No.${escapeHtml(q.no)}：${escapeHtml(label)}</option>`;
   }).join('');
   renderImagePreview();
 }
@@ -1072,7 +1162,7 @@ function renderImagePreview(){
   const no = imgNoSelect.value;
   const url = state.imageMap[no];
   imagePreviewWrap.innerHTML = url
-    ? `<img src="${url}" alt="">`
+    ? `<img src="${escapeHtml(url)}" alt="">`
     : `<span class="none">この問題には画像が設定されていません</span>`;
 }
 
@@ -1149,12 +1239,9 @@ function loadSet(name){
   const sets = loadSavedSets();
   const nos = sets[name];
   if (!nos) return;
-  // nos は元データの no 配列。fullDataset から該当問題を抽出
-  const src = state.isCheckMode ? state.fullDataset : state.dataset;
-  const filtered = src.filter(q => nos.includes(q.no));
+  const filtered = state.fullDataset.filter(q => nos.includes(q.no));
   if (filtered.length === 0) { alert('該当する問題が見つかりません（問題データが変更された可能性があります）'); return; }
-  if (!state.isCheckMode) state.fullDataset = state.dataset;
-  state.dataset = filtered.map((q, i) => ({ ...q, no: String(i + 1) }));
+  state.dataset = arrange(filtered);
   state.isCheckMode = true;
   updateCheckModeBtn();
   restart(true);
@@ -1165,8 +1252,7 @@ function applySetAsChecks(name){
   const sets = loadSavedSets();
   const nos = sets[name];
   if (!nos) return;
-  const src = state.isCheckMode ? state.fullDataset : state.dataset;
-  src.forEach(q => { state.checkMap[q.no] = nos.includes(q.no); });
+  state.fullDataset.forEach(q => { state.checkMap[q.no] = nos.includes(q.no); });
   saveCheckMap();
   renderSidebar();
   updateCheckModeBtn();
@@ -1176,13 +1262,22 @@ function applySetAsChecks(name){
 
 function deleteSetUI(name){
   if (!confirm(`「${name}」を削除しますか？`)) return;
-  deleteSetStorage(name);
+  deleteSet(name);
   renderSavedSetsList();
 }
 
 // ==== editor.js ====
 // editor.js
 // 「設定」パネル（データ編集・インポート・セット保存・画像・表示設定）の開閉と配線。
+
+/** UTF-8 として読めなければ Shift_JIS とみなす（Excel が書き出す CSV への対応） */
+function decodeText(buffer){
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(buffer);
+  } catch(e) {
+    return new TextDecoder('shift_jis').decode(buffer);
+  }
+}
 
 function openEditor(){
   dataInput.value = '';
@@ -1199,6 +1294,9 @@ function openEditor(){
   } catch(e) {
     dataInput.value = SAMPLE_TSV;
   }
+  // 上で書き出した内容の列構成（ヘッダー・解説あり）に合わせておく
+  document.getElementById('hasHeaderCk').checked = true;
+  document.getElementById('hasExplainCk').checked = true;
   editorMsg.textContent = '';
   editorMsg.className = 'editor-msg';
   imgMsg.textContent = '';
@@ -1210,7 +1308,7 @@ function openEditor(){
     if (!file) return;
     const reader = new FileReader();
     reader.onload = e => {
-      dataInput.value = e.target.result;
+      dataInput.value = decodeText(e.target.result);
       document.getElementById('importMsg').textContent = `「${file.name}」を読み込みました`;
       document.getElementById('importMsg').className = 'editor-msg ok';
     };
@@ -1218,7 +1316,7 @@ function openEditor(){
       document.getElementById('importMsg').textContent = 'ファイルの読み込みに失敗しました';
       document.getElementById('importMsg').className = 'editor-msg err';
     };
-    reader.readAsText(file, 'UTF-8');
+    reader.readAsArrayBuffer(file);
   }
 
   // ファイル選択
@@ -1315,15 +1413,40 @@ function closeEditor(){
 
 function applyEditorData(){
   try {
-    if (answeredCount() > 0 && !confirm('現在の進捗（回答状況）は破棄されます。新しいデータを読み込みますか？')) {
-      return;
-    }
     const hasHeader  = document.getElementById('hasHeaderCk').checked;
     const hasExplain = document.getElementById('hasExplainCk').checked;
-    const parsed = parseDataset(dataInput.value, hasHeader, hasExplain);
-    state.dataset = parsed;
-    saveDataset();
+    const { list: parsed, checkMap } = parseDataset(dataInput.value, hasHeader, hasExplain);
+
+    // 画像・チェック・保存済みセットを、差し替え後の問題番号に付け替える
+    const remap = buildNoRemap(state.fullDataset, parsed);
+    const lostImages = Object.keys(state.imageMap).filter(no => !remap[no]).length;
+    const warnings = [];
+    if (answeredCount() > 0) warnings.push('現在の進捗（回答状況）は破棄されます。');
+    if (lostImages > 0) warnings.push(`対応する問題がなくなる画像 ${lostImages} 枚は削除されます。`);
+    if (warnings.length > 0 && !confirm(`${warnings.join('\n')}\n新しいデータを読み込みますか？`)) return;
+
+    const previous = state.fullDataset;
+    state.fullDataset = parsed;
+    if (!saveDataset()) {
+      state.fullDataset = previous;
+      throw new Error('保存に失敗しました（容量超過の可能性）。画像を減らすなどしてください。');
+    }
+    state.imageMap = remapKeys(state.imageMap, remap);
+    saveImageMap();
+    state.checkMap = checkMap || remapKeys(state.checkMap, remap);
+    saveCheckMap();
+    const sets = loadSavedSets();
+    Object.keys(sets).forEach(name => {
+      sets[name] = sets[name].map(no => remap[no]).filter(Boolean);
+    });
+    saveSets(sets);
+
+    state.isCheckMode = false;
+    state.isShuffled = false;
+    state.dataset = [...parsed];
+    updateShuffleBtn();
     restart(true);
+    updateCheckModeBtn();
     editorMsg.textContent = `${parsed.length}問を読み込みました。`;
     editorMsg.className = 'editor-msg ok';
     setTimeout(closeEditor, 600);
@@ -1397,6 +1520,8 @@ function restart(clearStorage){
     try { localStorage.removeItem(STORAGE_KEY); } catch(e){}
   }
   initStatusMap();
+  state.isReviewMode = false;
+  state.reviewQueue = [];
   state.progressIndex = 0;
   state.viewIndex = 0;
   saveProgress();
@@ -1406,30 +1531,34 @@ function restart(clearStorage){
 
 /** アプリ起動時の初期化 */
 function boot(){
-  let raw = loadDatasetRaw();
-  if (raw) {
-    try {
-      state.dataset = JSON.parse(raw);
-      // 旧データに explanation フィールドがない場合は補完
-      state.dataset.forEach(q => { if (q.explanation === undefined) q.explanation = ''; });
-    } catch(e){ state.dataset = null; }
-  }
-  if (!state.dataset || state.dataset.length === 0) {
-    state.dataset = parseDataset(SAMPLE_TSV, true, true);
-    saveDataset();
-  }
   loadImageMap();
   loadCheckMap();
+
+  try {
+    const saved = JSON.parse(loadDatasetRaw());
+    if (Array.isArray(saved)) state.fullDataset = saved;
+  } catch(e){}
+  // 旧データに explanation フィールドがない場合は補完
+  state.fullDataset.forEach(q => { if (q.explanation === undefined) q.explanation = ''; });
+  if (state.fullDataset.length === 0) {
+    const sample = parseDataset(SAMPLE_TSV, true, true);
+    state.fullDataset = sample.list;
+    state.checkMap = sample.checkMap;
+    saveDataset();
+    saveCheckMap();
+  }
+  state.dataset = [...state.fullDataset];
   initDisplaySettings();
 
-  const restored = loadProgress();
-  if (!restored || Object.keys(state.statusMap).length !== state.dataset.length) {
+  if (!loadProgress()) {
     initStatusMap();
     state.progressIndex = 0;
   }
-  state.viewIndex = Math.min(state.progressIndex, state.dataset.length - 1);
+  const pendingReview = state.reviewQueue.find(isUnanswered);
+  state.viewIndex = pendingReview !== undefined ? pendingReview : state.progressIndex;
   renderSidebar();
   renderCard(state.viewIndex);
+  updateShuffleBtn();
   updateCheckModeBtn();
 }
 
@@ -1447,6 +1576,7 @@ document.getElementById('editorOverlay').onclick = e => {
 };
 document.getElementById('loadSampleBtn').onclick = () => { dataInput.value = SAMPLE_TSV; };
 document.getElementById('applyBtn').onclick = applyEditorData;
+document.addEventListener('keydown', handleKeydown);
 
 // textarea内でTabキーを押したときフォーカス移動ではなくタブ文字を挿入する
 dataInput.addEventListener('keydown', (e) => {

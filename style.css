@@ -281,11 +281,11 @@ body {
   cursor: pointer;
   transition: background .15s, border-color .15s, transform .1s;
 }
-.btn:hover         { background: var(--panel-2); border-color: #3a4250; }
+.btn:hover         { background: var(--panel-2); border-color: var(--muted); }
 .btn.active        { background: var(--accent-dim); border-color: var(--accent); color: var(--accent); }
 .btn-ghost         { background: transparent; }
 .btn-accent        { background: var(--accent); border-color: var(--accent); color: #0d1117; }
-.btn-accent:hover  { background: #7191ff; }
+.btn-accent:hover  { background: var(--accent); filter: brightness(1.12); }
 
 /* 押し込みアニメーション（共通） */
 .btn:active,
@@ -504,7 +504,7 @@ body {
   transition: background .15s, border-color .15s, opacity .15s, transform .08s;
   touch-action: manipulation;
 }
-.btn-nav:hover:not(:disabled) { background: #2a3040; border-color: #3a4355; }
+.btn-nav:hover:not(:disabled) { background: var(--panel-hover); border-color: var(--muted); }
 .btn-nav:disabled              { opacity: .25; cursor: default; pointer-events: none; }
 
 
@@ -704,7 +704,7 @@ body {
   transition: background .15s, border-color .15s;
   flex-shrink: 0;
 }
-.btn-sidebar-review:hover        { background: #612828; border-color: #f07070; }
+.btn-sidebar-review:hover        { filter: brightness(1.1); }
 .btn-sidebar-review.hidden       { display: none !important; }
 
 
@@ -973,7 +973,7 @@ body {
   color: var(--text);
   transition: border-color .15s, background .15s;
 }
-.import-label:hover               { border-color: #3a4250; background: #262c35; }
+.import-label:hover               { border-color: var(--muted); background: var(--panel-hover); }
 .import-label input[type="file"]  { display: none; }
 
 /* フォントセレクト */
@@ -1014,8 +1014,9 @@ body {
     padding: 14px 13px 12px;
   }
   .quiz-body      { flex: 0 0 150px; }
-  .question-text  { font-size: 17px; }
-  .opt            { font-size: 13.5px; padding: 12px 11px; }
+  /* 表示設定の文字サイズを、画面幅に合わせた比率で反映する */
+  .question-text  { font-size: calc(var(--fs-question) * .81); }
+  .opt            { font-size: calc(var(--fs-option) * .93); padding: 12px 11px; }
   .btn-nav        { width: 36px; }
 
   /* サイドバー */
@@ -1038,5 +1039,5 @@ body {
 
 @media (max-width: 400px) {
   .topbar-actions .btn:nth-child(n+3) { font-size: 11px; padding: 6px 8px; }
-  .question-text  { font-size: 15px; }
+  .question-text  { font-size: calc(var(--fs-question) * .715); }
 }
