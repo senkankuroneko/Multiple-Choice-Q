@@ -38,7 +38,7 @@ const store = (() => {
   db.catch(() => {});
   return { get: () => db.then(d => new Promise((ok, ng) => { const r = d.transaction('p').objectStore('p').get('project'); r.onsuccess = () => ok(r.result); r.onerror = ng; })), set: v => db.then(d => new Promise((ok, ng) => { const t = d.transaction('p', 'readwrite'); t.objectStore('p').put(v, 'project'); t.oncomplete = ok; t.onerror = t.onabort = ng; })) };
 })();
-let saveT, warned; const save = () => { clearTimeout(saveT); saveT = setTimeout(() => store.set(clone(P)).catch(() => { if (!warned) { warned = 1; say('このブラウザーには自動保存できません。「作業を保存」でファイルに残してください。'); } }), 400); window.claude?.hot?.snapshot?.(() => ({ P: clone(P) })); };
+let saveT, warned; const save = () => { clearTimeout(saveT); saveT = setTimeout(() => store.set(clone(P)).catch(() => { if (!warned) { warned = 1; say('自動保存 不可。「作業を保存」でファイルに保存'); } }), 400); window.claude?.hot?.snapshot?.(() => ({ P: clone(P) })); };
 const say = t => { $('msg').textContent = t; };
 
 async function load(f) { const r = await fetch(f); if (!r.ok) throw Error(f); return Object.fromEntries((await r.json()).map(([c, ...s]) => [c, s])); }
@@ -74,9 +74,9 @@ const setChars = () => P.set === 'mine' ? Object.keys(P.g) : [...SETS[P.set][1]]
 function drawGrid() {
   $('sets').innerHTML = Object.entries(SETS).map(([k, s]) => `<button data-s="${k}" aria-pressed="${P.set === k}">${s[0]}</button>`).join('');
   const cs = setChars(), n = Math.max(1, Math.ceil(cs.length / PER)); P.page = Math.min(P.page, n - 1);
-  if (P.set === 'l2' && !B2) { $('grid').innerHTML = ''; $('pager').textContent = '第二水準の骨格を読み込んでいます…'; need2().then(drawGrid, () => { $('pager').textContent = '読み込めませんでした。通信を確かめて、もう一度押してください。'; }); return; }
+  if (P.set === 'l2' && !B2) { $('grid').innerHTML = ''; $('pager').textContent = '第二水準 読み込み中…'; need2().then(drawGrid, () => { $('pager').textContent = '読み込み失敗。通信を確認して再操作'; }); return; }
   $('grid').innerHTML = cs.slice(P.page * PER, (P.page + 1) * PER).map(tile).join('');
-  $('pager').innerHTML = cs.length ? (n > 1 ? `<button data-d="-1" ${P.page ? '' : 'disabled'}>前へ</button><span>${P.page + 1} / ${n} ページ・${cs.length} 字</span><button data-d="1" ${P.page < n - 1 ? '' : 'disabled'}>次へ</button>` : cs.length + ' 字') : 'まだ直した文字はありません。上の画面で字を直すと、ここに並びます。';
+  $('pager').innerHTML = cs.length ? (n > 1 ? `<button data-d="-1" ${P.page ? '' : 'disabled'}>前へ</button><span>${P.page + 1} / ${n} ページ・${cs.length} 字</span><button data-d="1" ${P.page < n - 1 ? '' : 'disabled'}>次へ</button>` : cs.length + ' 字') : '直した文字 なし';
 }
 const tile = c => { const g = glyph(c), w = Math.max(1000, g.adv), x = (g.adv - w) / 2; return `<button data-c="${esc(c)}" aria-label="${esc(c)}" class="${P.g[c] ? 'ed1' : ''} ${c === P.cur ? 'on' : ''}"><svg viewBox="${x} 0 ${w} 1000"><path d="${E.svg(g.c)}"/></svg></button>`; };
 let gridT; const restyle = () => { cache.clear(); drawProof(); clearTimeout(gridT); gridT = setTimeout(() => { drawGrid(); drawEditor(); }, 160); save(); };
@@ -85,7 +85,7 @@ const refresh = () => { cache.delete(P.cur); drawEditor(); drawProof(); const t 
 // ---- 編集 ----
 const TOOLS = [['sel', '選ぶ'], ['pen', 'ペン'], ['free', '手描き'], ['rect', '四角'], ['oval', '円'], ['dot', '点']], KINDS = [['s', '線'], ['f', '面'], ['h', '抜き']];
 const TYPES = [['', 'そのまま'], ['㇐', '横画'], ['㇑', '縦画'], ['㇒', '左はらい'], ['㇏', '右はらい'], ['㇔', '点'], ['㇀', '右上はらい'], ['㇆', 'はね']];
-const HINT = { sel: '線をクリックで選択、ドラッグで移動。丸い節を動かすと形が変わります。節をダブルクリックで角と曲線を切り替え、線をダブルクリックで節を追加。', pen: 'クリックした場所に節を置き、最後の節をもう一度クリックするか Enter で終わります。ドラッグしながら置くと曲線になります。', free: '画面にそのまま描くと、なめらかな線に直します。', rect: 'ドラッグした範囲に四角を作ります。', oval: 'ドラッグした範囲に円を作ります。', dot: 'クリックした場所に、線の太さに合った点を置きます。' };
+const HINT = { sel: 'クリック:選択\nドラッグ:移動・変形\n節をダブルクリック:角/曲線\n線をダブルクリック:節の追加', pen: 'クリック:節の追加\nドラッグ:曲線の節\n最後の節をクリック/Enter:終了', free: 'ドラッグ:手描き(自動でなめらかに補正)', rect: 'ドラッグ:四角の作成', oval: 'ドラッグ:円の作成', dot: 'クリック:点の配置(大きさは線の太さに連動)' };
 const h = () => hist[P.cur] ||= { u: [], r: [] };
 const snap = () => JSON.stringify(P.g[P.cur] || null);
 function begin() { h().u.push(snap()); if (h().u.length > 80) h().u.shift(); h().r = []; own(); }
@@ -119,7 +119,7 @@ function drawEditor() {
   // パネル
   $('tools').innerHTML = TOOLS.map(t => `<button data-t="${t[0]}" aria-pressed="${tool === t[0]}">${t[1]}</button>`).join('') + '<span class="gap"></span>' + KINDS.map(t => `<button data-k="${t[0]}" aria-pressed="${kind === t[0]}" title="新しく作る部品の種類">${t[1]}</button>`).join('');
   $('hint').textContent = HINT[tool];
-  $('curCh').textContent = c; $('curState').textContent = (P.g[c] ? '直した字' : L.length ? '元の骨格のまま' : 'まだ形がありません') + `・字幅 ${glyph(c).adv}`;
+  $('curCh').textContent = c; $('curState').textContent = (P.g[c] ? '直した字' : L.length ? '元の骨格のまま' : '形なし') + `・字幅 ${glyph(c).adv}`;
   $('undo').disabled = !h().u.length; $('redo').disabled = !h().r.length; $('reset').disabled = !P.g[c];
   const e = sel.length && L[sel[0]]; $('selBox').disabled = !e;
   $('selType').disabled = !e || e.k !== 's'; $('selW').disabled = !e || !'sd'.includes(e.k);
@@ -198,7 +198,7 @@ $('tools').onclick = ev => { const d = ev.target.dataset; if (d.t) { tool = d.t;
 $('undo').onclick = undo; $('redo').onclick = redo; $('nodeTog').onclick = togNode; $('nodeDel').onclick = delNode; $('elDel').onclick = delEl; $('elCopy').onclick = copy; $('elPaste').onclick = () => paste(clipb);
 $('nodeAdd').onclick = () => { const p = els(P.cur)[sel[0]].p, i = node >= 0 && node < p.length - 1 ? node : 0; insertAt([(p[i][0]+p[i+1][0])/2, (p[i][1]+p[i+1][1])/2]); };
 $('reset').onclick = () => { h().u.push(snap()); h().r = []; setSnap('null'); };
-$('borrowBtn').onclick = async () => { const c = [...$('borrow').value.trim()][0]; if (!c) return $('borrow').focus(); if (!els(c).length && !B2) await need2().catch(() => {}); if (els(c).length) paste(els(c)); else $('hint').textContent = `「${c}」の形はありません。`; };
+$('borrowBtn').onclick = async () => { const c = [...$('borrow').value.trim()][0]; if (!c) return $('borrow').focus(); if (!els(c).length && !B2) await need2().catch(() => {}); if (els(c).length) paste(els(c)); else $('hint').textContent = `「${c}」の形 なし`; };
 $('outline').onclick = () => { const g = E.build(P.cur, els(P.cur), flatS(), { w: P.g[P.cur]?.w }); if (!g.c.length) return; begin(); P.g[P.cur].e = g.c.map(q => ({ q, a: E.area(q) })).sort((x, y) => Math.abs(y.a) - Math.abs(x.a)).map(({ q, a }) => ({ k: a > 0 ? 'f' : 'h', t: '', a: 0, b: 0, w: 1, p: q.map(v => [Math.round(v[0] - g.dx), Math.round(v[1]), v[2]]) })); sel = []; node = -1; refresh(); };
 // スライダーはひと動かしで取り消し1回分にまとめる
 let live = null; const slide = (id, f) => { $(id).addEventListener('input', () => { if (live !== id) { begin(); live = id; } f($(id).value); refresh(); }); $(id).addEventListener('change', () => { live = null; }); };
@@ -222,13 +222,13 @@ $('toExport').onclick = () => $('exportBand').scrollIntoView({ behavior: matchMe
 // ---- 保存・書き出し ----
 async function give(filename, data) {
   if (window.claude?.use) {
-    const d = await window.claude.use('downloads'); if (!d) throw Error('この画面ではファイルを保存できません。');
-    try { await d.save({ filename, data }); return true; } catch (e) { if (e.code === 'declined') return false; throw Error('保存できませんでした(' + (e.code || e.message) + ')。少し待ってもう一度試してください。'); }
+    const d = await window.claude.use('downloads'); if (!d) throw Error('この画面では保存不可');
+    try { await d.save({ filename, data }); return true; } catch (e) { if (e.code === 'declined') return false; throw Error('保存失敗(' + (e.code || e.message) + ')。少し待って再試行'); }
   }
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data])); a.download = filename; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 3e4); return true;
 }
 const safe = s => s.replace(/[\\/:*?"<>|\x00-\x1f]/g, '').trim() || 'font';
-$('saveBtn').onclick = async () => { try { if (await give(safe(P.name) + '.json', JSON.stringify(P))) say('作業を保存しました。「開く」で続きから作れます。'); } catch (e) { say(e.message); } };
+$('saveBtn').onclick = async () => { try { if (await give(safe(P.name) + '.json', JSON.stringify(P))) say('作業の保存 完了。再開は「開く」から'); } catch (e) { say(e.message); } };
 $('openBtn').onclick = () => $('openFile').click();
 const okEl = e => e && 'sdfh'.includes(e.k) && e.k && Array.isArray(e.p) && e.p.length && e.p.every(v => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite)) && /^[\u31c0-\u31ef]?$/.test(e.t || '') && Number.isFinite(e.w ?? 1);
 function tidy(q) { // 読み込んだ内容から正しい値だけを取り出す
@@ -239,7 +239,7 @@ function tidy(q) { // 読み込んだ内容から正しい値だけを取り出�
   for (const c in q.g) { const g = q.g[c]; if ([...c].length === 1 && g && Array.isArray(g.e) && g.e.every(okEl)) { f.g[c] = { e: g.e }; if (Number.isFinite(g.w)) f.g[c].w = g.w; if (Number.isFinite(g.adv)) f.g[c].adv = g.adv; } }
   return f;
 }
-$('openFile').onchange = async ev => { const f = ev.target.files[0]; ev.target.value = ''; if (!f) return; try { const q = tidy(JSON.parse(await f.text())); if (!q) throw 0; P = q; for (const k in hist) delete hist[k]; skel.clear(); cache.clear(); sel = []; node = -1; drawAll(); save(); say(`「${P.name}」を開きました。`); } catch { say('このファイルは開けませんでした。フォント工房で保存した .json を選んでください。'); $('exportBand').scrollIntoView(); } };
+$('openFile').onchange = async ev => { const f = ev.target.files[0]; ev.target.value = ''; if (!f) return; try { const q = tidy(JSON.parse(await f.text())); if (!q) throw 0; P = q; for (const k in hist) delete hist[k]; skel.clear(); cache.clear(); sel = []; node = -1; drawAll(); save(); say(`「${P.name}」 読み込み完了`); } catch { say('読み込み失敗。対応ファイル:フォント工房の .json'); $('exportBand').scrollIntoView(); } };
 
 function toPath(c, map = (x, y) => [x, y]) { // y を上向きにし、外側の輪郭を反時計回りにする
   const p = new opentype.Path(), T = (x, y) => { const v = map(x, y); return [Math.round(v[0]), Math.round(E.BASE - v[1])]; };
@@ -270,11 +270,11 @@ async function makeFont(tick) {
 $('export').onclick = async () => {
   const b = $('export'); b.disabled = true; $('bar').hidden = false; const bar = $('bar').firstChild;
   try {
-    if (P.range === 'l2' && !B2) { say('第二水準の骨格を読み込んでいます…'); await need2(); }
-    const f = await makeFont(r => { bar.style.width = r * 92 + '%'; say(r < 1 ? `字形を作っています… ${Math.round(r * 100)}%` : 'フォントファイルにまとめています…'); });
+    if (P.range === 'l2' && !B2) { say('第二水準 読み込み中…'); await need2(); }
+    const f = await makeFont(r => { bar.style.width = r * 92 + '%'; say(r < 1 ? `字形の作成中… ${Math.round(r * 100)}%` : 'ファイルの作成中…'); });
     bar.style.width = '100%'; const mb = (f.buf.byteLength / 1048576).toFixed(1);
-    say(await give(f.ascii.replace(/ /g, '') + '-Regular.otf', f.buf) ? `${f.n} 字のフォントを書き出しました(${mb} MB)。ファイルを開いてインストールすると使えます。` : '保存を取りやめました。');
-  } catch (e) { say('書き出せませんでした。' + e.message); }
+    say(await give(f.ascii.replace(/ /g, '') + '-Regular.otf', f.buf) ? `${f.n} 字の書き出し 完了(${mb} MB)。ファイルを開いてインストール` : '保存の中止');
+  } catch (e) { say('書き出し失敗:' + e.message); }
   $('bar').hidden = true; b.disabled = false;
 };
 
@@ -284,7 +284,7 @@ function drawAll() {
   drawProof(); drawPresets(); drawSliders(); drawEditor(); drawGrid();
 }
 async function start(d) {
-  try { B = await load('base1.json'); } catch { $('wait').textContent = '文字の骨格を読み込めませんでした。通信を確かめて、ページを開き直してください。'; return; }
+  try { B = await load('base1.json'); } catch { $('wait').textContent = '骨格データ 読み込み失敗。通信を確認して再読み込み'; return; }
   let q = d?.P; if (!q) { try { q = await store.get(); } catch {} if (innerWidth < 600 && !q) P.ps = 46; }
   P = tidy(q) || P; if ([...Object.keys(P.g), ...P.text, P.cur].some(c => E.isKanji(c) && !B[c])) await need2().catch(() => {});
   drawAll();

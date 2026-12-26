@@ -23,7 +23,7 @@ header button{background:transparent;color:#fff;border-color:#ffffffa0}header bu
 .ed{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(260px,1fr);gap:24px;align-items:start}
 .tools{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}.tools button{padding:6px 11px}.tools .gap{width:8px}
 #cv{width:100%;max-width:640px;display:block;border:1.5px solid var(--ink);touch-action:none;background:var(--bg);user-select:none}#cv:focus-visible{outline-offset:0}
-#hint{font-size:14px;margin:8px 0 0;min-height:3.1em}
+#hint{white-space:pre-line;font-size:14px;margin:8px 0 0;min-height:3.1em}
 .side{display:grid;gap:14px}fieldset{border:0;border-top:2px solid var(--ink);margin:0;padding:10px 0 0;display:grid;gap:10px}legend{font-weight:700;padding:0 10px 0 0}fieldset:disabled{opacity:.45}fieldset label:not(.chk){display:block}fieldset select,fieldset input[type=number]{display:block;width:100%}
 #curCh{font-size:40px;line-height:1;font-weight:700}#borrow{width:92px}
 .scroll{display:flex;gap:6px;overflow-x:auto;margin-top:24px;padding:4px}.scroll button{flex:none}
