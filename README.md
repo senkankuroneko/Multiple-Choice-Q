@@ -3,9 +3,18 @@
 
 ## フォント工房 (`font-maker/`)
 
-日本語フォントを作るエディタ。全体のスタイル(太さ・明朝/ゴシックなど)を決め、一字ずつ骨格や面を直して、OTF で書き出す。
-JSON を読み込むので、`font-maker/index.html` は Web サーバー経由(GitHub Pages や `python3 -m http.server`)で開く。
+縦線・横線だけの自作フォントを骨組みに分解し、派生フォントを量産するツール
 
-- `kana.js` かなの骨格（新規設計）
-- `engine.js` 骨格+スタイルから輪郭を作る / `symbols.js` 約物・記号の骨格 / `app.js` 画面と書き出し
-- `base1.json` `base2.json` は [KanjiVG](https://kanjivg.tagaini.net/)(© Ulrich Apel、CC BY-SA 3.0)を変換したもの。このデータと、書き出したフォントには CC BY-SA 3.0 が適用される。
+- 使い方：`font-maker/index.html` を Web サーバー経由で開き、自作フォント（.ttf / .otf）を読み込み
+- `kaku.js`：分解と組み立て
+- `kaku-app.js`：画面、案づくり、書き出し
+- `kaku-base.json`：最初から表示する骨組み（任意、git の対象外）
+
+### 漢字版 (`kanji.html`)
+
+- `engine.js`：骨格とスタイルからの輪郭作成
+- `kana.js`：かなの骨格（新規設計）
+- `symbols.js`：約物・記号の骨格
+- `app.js`：画面と書き出し
+- `base1.json` `base2.json`：[KanjiVG](https://kanjivg.tagaini.net/)（© Ulrich Apel、CC BY-SA 3.0）の変換データ
+- ライセンス：変換データと漢字版で書き出したフォントは CC BY-SA 3.0

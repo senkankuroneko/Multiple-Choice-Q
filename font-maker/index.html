@@ -1,48 +1,30 @@
 <!DOCTYPE html>
 <html lang="ja"><head><meta charset="utf-8"><title>フォント工房</title>
-<meta name="claude:search" content="日本語フォントを作るエディタ。太さや明朝・ゴシックなどのスタイルを決めると、かな・漢字・記号の全文字に反映され、一字ずつ骨格の節や面を動かして直し、OTFフォントとして書き出せる。朱色の帯と白い紙に大きな組見本。Japanese font maker, glyph editor, type design tool.">
+<meta name="claude:search" content="縦線と横線だけで組んだ自作フォントを骨組みに分解し、太さ・角・端・幅・加工を変えた派生フォントを量産するツール。12案ずつ自動提案、棚への保存、一字ずつの線の編集、OTFのまとめ書き出し。朱色の帯に大きな組見本。Japanese geometric block font generator, type design variations.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;500;700;900&display=swap">
-<link rel="stylesheet" href="style.css"></head><body>
-<header><h1>フォント工房</h1><nav><button id="openBtn">開く</button><button id="saveBtn">作業を保存</button><button id="toExport" class="solid">フォントを書き出す</button></nav><input type="file" id="openFile" accept=".json,application/json" hidden></header>
+<link rel="stylesheet" href="kaku.css"></head><body>
+<header><h1>フォント工房</h1><nav><button id="loadFont">自作フォントを読み込む</button><button id="openBtn">作業を開く</button><button id="saveBtn">作業を保存</button></nav>
+<input type="file" id="fontFile" accept=".ttf,.otf,font/ttf,font/otf" hidden><input type="file" id="openFile" accept=".json,application/json" hidden></header>
 <main>
-<section id="proofBand">
-  <div id="proof" aria-label="組見本"><p class="wait" id="wait">骨格データ 読み込み中…</p></div>
-  <div class="proofbar"><label for="text">見本の文</label><textarea id="text" rows="1"></textarea>
-  <label class="chk"><input type="checkbox" id="vert"> 縦書き</label><label class="mini" for="psize">大きさ <input type="range" id="psize" min="20" max="140"></label></div>
+<section id="proofBand"><div id="proof" aria-label="組見本"><p class="wait" id="wait">読み込み中…</p></div>
+ <div class="bar"><label for="text">見本の文</label><textarea id="text" rows="1"></textarea><label class="chk"><input type="checkbox" id="vert"> 縦書き</label><label class="mini" for="ps">大きさ<input type="range" id="ps" min="24" max="180"></label></div>
+ <div class="bar now"><button id="back">前の設定</button><button id="orig">元の形</button><button id="keep" class="solid">この形を棚に入れる</button></div>
 </section>
-<section id="styleBand"><h2>スタイル</h2><p>全文字に反映</p><div id="presets" role="group" aria-label="書体の種類"></div><div id="sliders"></div></section>
-<section id="editBand"><div class="edhead"><h2>一字ずつ直す</h2><form id="find"><label for="findCh">文字</label><input id="findCh" autocomplete="off" placeholder="例：愛"><button>開く</button></form></div>
- <div class="ed">
-  <div class="stage">
-   <div class="tools" id="tools" role="toolbar" aria-label="道具"></div>
-   <svg id="cv" viewBox="-60 -60 1120 1120" tabindex="0" aria-label="字形の編集画面"></svg>
-   <p id="hint"></p>
-  </div>
-  <div class="side">
-   <div class="row"><b id="curCh"></b><span id="curState"></span></div>
-   <div class="row"><button id="undo">元に戻す</button><button id="redo">やり直す</button><button id="reset">最初の形に戻す</button></div>
-   <fieldset id="selBox"><legend>選んだ部品</legend>
-    <label for="selType">線の種類<select id="selType"></select></label>
-    <label for="selW">線の太さ <output id="selWo"></output><input type="range" id="selW" min="30" max="200" step="5"></label>
-    <div class="row"><button id="nodeAdd">節を足す</button><button id="nodeTog">角 / 曲線</button><button id="nodeDel">節を消す</button><button id="elCopy">コピー</button><button id="elDel">部品を消す</button></div></fieldset>
-   <fieldset><legend>この字</legend>
-    <label for="gw">太さ <output id="gwo"></output><input type="range" id="gw" min="50" max="150"></label>
-    <label for="gadv">字幅(空欄で自動)<input type="number" id="gadv" min="50" max="3000" step="10"></label>
-    <div class="row"><input id="borrow" maxlength="2" placeholder="例：木" aria-label="借りる文字"><button id="borrowBtn">この字の形を借りる</button><button id="elPaste">貼り付け</button></div>
-    <div class="row"><button id="outline">線を面に変換</button><label class="chk"><input type="checkbox" id="guide"> 下敷きに標準の字</label></div></fieldset>
-  </div></div>
- <div id="sets" class="scroll" role="group" aria-label="文字の種類"></div><div id="grid"></div><div id="pager" class="row"></div>
-</section>
-<section id="exportBand"><h2>書き出す</h2><div class="ex">
-  <label for="fname">フォント名<input id="fname" maxlength="40"></label>
-  <label for="aname">英字の名前<input id="aname" maxlength="30" pattern="[A-Za-z0-9 ]+"></label>
-  <label for="range">収録する文字<select id="range"></select></label>
-  <button id="export" class="solid">OTFを書き出す</button></div>
-  <div id="bar" hidden><i></i></div><p id="msg" role="status"></p>
-  <p class="lic">漢字・英数字の骨格データ：<a href="https://kanjivg.tagaini.net/">KanjiVG</a>(© Ulrich Apel、<a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA 3.0</a>)を加工<br>フォントの配布・販売時：KanjiVG の名前の表示、同じライセンスの付与が必要</p>
-</section></main>
+<section id="ideaBand"><div class="head"><h2>案を出す</h2><div class="row"><select id="mode" aria-label="案の出し方"><option value="wild">いろいろ</option><option value="near">今の形に近く</option></select><button id="more" class="solid">新しい12案</button></div></div>
+ <div class="row" id="locks" role="group" aria-label="固定する項目"></div><div id="ideas"></div></section>
+<section id="setBand"><h2>細かく調整</h2><div id="sets"></div></section>
+<section id="shelfBand"><div class="head"><h2>棚</h2><div class="row"><button id="zip" class="solid">棚のフォントをまとめて書き出す</button></div></div><div id="shelf"></div><div id="prog" hidden><i></i></div><p id="msg" role="status"></p></section>
+<section id="editBand"><div class="head"><h2>一字ずつ直す</h2><form id="find" class="row"><label for="ch">文字</label><input id="ch" autocomplete="off" placeholder="例：あ"><button>開く</button></form></div><p>線の変更は、すべての案に反映</p>
+ <div class="ed"><div><div class="row" id="tools" role="toolbar" aria-label="道具"></div><svg id="cv" viewBox="-40 -40 1080 1080" tabindex="0" aria-label="線の編集画面"></svg><p id="hint"></p></div>
+ <div class="side"><div class="row"><b id="curCh"></b><span id="curState"></span></div><svg id="mini" aria-label="今の形での表示"></svg>
+ <div class="row"><button id="undo">元に戻す</button><button id="redo">やり直す</button><button id="reset">最初の線に戻す</button></div>
+ <label for="bw">選んだ線の太さ<output id="bwo"></output><input type="range" id="bw" min="20" max="200" step="5"></label><div class="row"><button id="del">線を消す</button></div>
+ <div class="row"><input id="from" placeholder="例：か" aria-label="借りる文字"><button id="borrow">この字の線を追加</button></div></div></div>
+ <div id="grid"></div></section>
+<footer><a href="kanji.html">漢字版（旧フォント工房）</a></footer>
+</main>
 <script src="https://cdn.jsdelivr.net/npm/clipper-lib@6.4.2/clipper.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/opentype.js@1.3.4/dist/opentype.min.js"></script>
-<script src="charsets.js"></script><script src="kana.js"></script><script src="symbols.js"></script><script src="engine.js"></script><script src="app.js"></script>
+<script src="kaku.js"></script><script src="kaku-app.js"></script>
 </body></html>
