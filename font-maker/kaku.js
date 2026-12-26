@@ -38,7 +38,23 @@ function analyze(cs, V, H) {
 
 // ---- 組み立て ----
 const warp = (u, g) => u <= 0 || u >= 1 || !g ? u : Math.pow(u, Math.pow(2, -g));
-function place(bars, B, P, wide = P.w) { // 骨組み → 長方形
+// 斜めの線 [2, x0, y0, x1, y1, 太さ倍率] → 四角形。急な線は端を水平に、ゆるい線は端を垂直に切る
+function diag(x0, y0, x1, y1, V, H) {
+  const dx = x1-x0, dy = y1-y0, l = hyp(dx, dy) || 1, s = Math.abs(dx)/l, c = Math.abs(dy)/l, t = V*c*c + H*s*s;
+  if (Math.abs(dy) >= Math.abs(dx)*.62) { const w = t/c/2; return [[x0-w, y0], [x0+w, y0], [x1+w, y1], [x1-w, y1]]; }
+  const w = t/s/2; return [[x0, y0-w], [x0, y0+w], [x1, y1+w], [x1, y1-w]];
+}
+function place(all, B, P, wide = P.w) {
+  const bars = all.filter(b => b[0] < 2), D = all.filter(b => b[0] === 2), R = placeBars(bars, B, P, wide); if (!D.length) return R;
+  const [L, Bt, Rt, Tp] = B.box, oy = (Bt+Tp)/2 - P.ht/2, cap = (r, w) => P.cap ? Math.min(r, 1.2 + Math.max(0, w-.5)) : r;
+  const node = (k, old, v) => { let n = 0, s = 0; bars.forEach((b, i) => { if (b[0] === k && Math.abs(b[1]-old) < 14) { s += k ? (R[i][0]+R[i][2])/2 : (R[i][1]+R[i][3])/2; n++; } }); return n ? s/n : v; };
+  D.forEach(([, x0, y0, x1, y1, w]) => { const V = B.v*w*cap(P.v/B.v, w), H = B.h*w*cap(P.h/B.h, w), steep = Math.abs(y1-y0) >= Math.abs(x1-x0)*.62, q0 = diag(x0, y0, x1, y1, B.v*w, B.h*w), ow = steep ? q0[1][0]-q0[0][0] : 0, sc = wide/(Rt-L), nw = steep ? ow * (P.v/B.v > 1 ? cap(P.v/B.v, w) : P.v/B.v) : 0;
+    const X = x => node(1, x, nw/2 + (x-L-ow/2) / Math.max(1, Rt-L-ow) * (wide-nw)), Y = y => node(0, y, oy + warp((y-Bt)/(Tp-Bt), P.grav)*P.ht); const r = [0, 0, 0, 0, 2, V]; r.q = diag(X(x0), Y(y0), X(x1), Y(y1), V, H);
+    if (!steep) { const m = [Math.max(...r.q.map(q => q[1])) - oy-P.ht, Math.min(...r.q.map(q => q[1])) - oy], s = y0 >= Bt && y1 >= Bt && y0 <= Tp && y1 <= Tp ? Math.max(0, m[0]) + Math.min(0, m[1]) : 0; r.q = r.q.map(q => [q[0], q[1]-s]); } // 枠からのはみ出しを戻す
+    R.push(r); });
+  return R;
+}
+function placeBars(bars, B, P, wide = P.w) { // 骨組み → 長方形
   const L = B.box[0], D = B.box[1], W = B.box[2]-L, T = B.box[3]-D, nw = wide, nh = P.ht, ox = 0, oy = (B.box[1] + B.box[3])/2 - nh/2;
   const old = bars.map(b => b[4] * (b[0] ? B.v : B.h)), th = bars.map(b => { const o = b[4] * (b[0] ? B.v : B.h); const t = b[4] * (b[0] ? P.v : P.h) || o; return P.cap ? Math.min(t, o * (1.2 + Math.max(0, b[4]-.5))) : t; }); // cap：漢字のつぶれ防止
   const cen = i => { const b = bars[i]; if (b[0]) { const u = (b[1]-L-old[i]/2) / Math.max(1, W-old[i]); return ox + th[i]/2 + u*(nw-th[i]); } const u = (b[1]-D-old[i]/2) / Math.max(1, T-old[i]); return oy + th[i]/2 + warp(u, P.grav)*(nh-th[i]); };
@@ -56,7 +72,7 @@ function place(bars, B, P, wide = P.w) { // 骨組み → 長方形
 }
 const toC = p => { const q = p.map(v => ({ X: Math.round(v[0]*Q), Y: Math.round(v[1]*Q) })); return C.Clipper.Area(q) < 0 ? q.reverse() : q; };
 const un = p => p.map(v => [v.X/Q, v.Y/Q]);
-const rc = r => toC([[r[0], r[1]], [r[2], r[1]], [r[2], r[3]], [r[0], r[3]]]);
+const rc = r => toC(r.q || [[r[0], r[1]], [r[2], r[1]], [r[2], r[3]], [r[0], r[3]]]);
 function clip(op, A, B) { const c = new C.Clipper(), r = new C.Paths(); if (A.length) c.AddPaths(A, 0, true); if (B && B.length) c.AddPaths(B, 1, true); c.Execute(op, r, 1, 1); return r; }
 const [AND, OR, SUB] = [C.ClipType.ctIntersection, C.ClipType.ctUnion, C.ClipType.ctDifference];
 function off(P, d, sharp) { const o = new C.ClipperOffset(8, .25*Q), r = new C.Paths(); o.AddPaths(P, sharp ? C.JoinType.jtMiter : C.JoinType.jtRound, C.EndType.etClosedPolygon); o.Execute(r, d*Q); return r; }
@@ -66,12 +82,13 @@ const KAP = .5523;
 function style(poly, P, V, H) { // 直角の多角形の角と端に形をつける → 線分列
   const n = poly.length, pre = i => poly[(i-1+n) % n], nx = i => poly[(i+1) % n], sq = p => Math.abs(p[0]) + Math.abs(p[1]);
   const vec = (a, b) => [b[0]-a[0], b[1]-a[1]], conv = poly.map((v, i) => { const a = vec(pre(i), v), b = vec(v, nx(i)); return a[0]*b[1] - a[1]*b[0] > 0; });
-  const len = poly.map((v, i) => sq(vec(v, nx(i)))), hor = i => Math.abs(vec(poly[i], nx(i))[0]) > Math.abs(vec(poly[i], nx(i))[1]);
-  const term = poly.map((_, i) => conv[i] && conv[(i+1) % n] && len[i] <= (hor(i) ? V : H) * 1.12 && Math.min(len[(i-1+n) % n], len[(i+1) % n]) > len[i]*.35);
+  const ax = i => { const d = vec(poly[i], nx(i)); return Math.min(Math.abs(d[0]), Math.abs(d[1])) < 3; }, turn = i => { const a = vec(pre(i), poly[i]), b = vec(poly[i], nx(i)); return Math.abs(Math.atan2(a[0]*b[1]-a[1]*b[0], a[0]*b[0]+a[1]*b[1])) / (Math.PI/2); }, len = poly.map((v, i) => hyp(...vec(v, nx(i)))), hor = i => Math.abs(vec(poly[i], nx(i))[0]) > Math.abs(vec(poly[i], nx(i))[1]);
+  const term = poly.map((_, i) => conv[i] && conv[(i+1) % n] && len[i] <= (hor(i) ? V : H) * (ax((i-1+n) % n) && ax((i+1) % n) ? 1.12 : 1.5) && Math.min(len[(i-1+n) % n], len[(i+1) % n]) > len[i]*.35);
   const cut = poly.map((v, i) => { // 各頂点の [x方向, y方向, 形]
     const e = term[i] ? i : term[(i-1+n) % n] ? (i-1+n) % n : -1;
     if (e >= 0) { const s = P.ts; if (s === 'square') return [0, 0, s]; if (s === 'slash') { const p = poly[e], q = nx(e), hi = hor(e) ? (p[0] > q[0] ? e : (e+1) % n) : (p[1] < q[1] ? e : (e+1) % n); if (hi !== i) return [0, 0, s]; const d = len[e]; return hor(e) ? [d*.999, d*P.tr*1.2, 'cut'] : [d*P.tr*1.2, d*.999, 'cut']; } const d = len[e] * Math.min(.5, P.tr); return [d, d, s]; }
     const r = P.cr; if (P.cs === 'square') return [0, 0, 'square'];
+    if (!ax(i) || !ax((i-1+n) % n)) { const f = Math.min(1, turn(i)); if (f < .3) return [0, 0, 'square']; const k = conv[i] ? r*f : P.fil*f; return [k, k, P.cs === 'step' || !conv[i] && P.cs !== 'round' ? 'cut' : P.cs]; }
     if (conv[i]) return [r, r, P.cs];
     // 内角：外側に対応する角があれば曲がり角、なければ交差部
     const bend = poly.some((q, j) => conv[j] && !term[j] && !term[(j-1+n) % n] && Math.abs(Math.abs(q[0]-v[0]) - V) < V*.35 && Math.abs(Math.abs(q[1]-v[1]) - H) < H*.35);
@@ -79,7 +96,7 @@ function style(poly, P, V, H) { // 直角の多角形の角と端に形をつけ
   });
   // 穴の角も内側の丸みに合わせる
   const A = poly.reduce((s, v, i) => s + v[0]*nx(i)[1] - v[1]*nx(i)[0], 0);
-  if (A < 0) for (let i = 0; i < n; i++) if (!conv[i] && P.cs !== 'square') cut[i] = [Math.max(0, P.cr-V), Math.max(0, P.cr-H), P.cs === 'scoop' ? 'square' : P.cs];
+  if (A < 0) for (let i = 0; i < n; i++) if (!conv[i] && P.cs !== 'square' && ax(i) && ax((i-1+n) % n)) cut[i] = [Math.max(0, P.cr-V), Math.max(0, P.cr-H), P.cs === 'scoop' ? 'square' : P.cs];
   const am = (i, e) => cut[i][hor(e) ? 0 : 1], k = cut.map(() => 1);
   for (let e = 0; e < n; e++) { const j = (e+1) % n, s = am(e, e) + am(j, e); if (s > len[e]) { const f = len[e] / s * .999; k[e] = Math.min(k[e], f); k[j] = Math.min(k[j], f); } }
   const S = []; let first = null, cur = null; const L = p => { if (!first) { first = cur = p; return; } if (hyp(p[0]-cur[0], p[1]-cur[1]) > .4) { S.push([p]); cur = p; } }, Cc = (a, b, p) => { S.push([a, b, p]); cur = p; };
@@ -102,7 +119,7 @@ function build(bars, B, P, opt = {}) {
   if (!bars || !bars.length) return { c: [], adv: Math.round(P.w * 10/9) + P.track, dx: 0 };
   if (opt.fit) P = { ...P, cap: 1 };
   const R = place(bars, B, P); let ink;
-  if (P.fx === 'stencil') { const vs = R.filter(r => r[4]), g = P.fa * .5; ink = clip(OR, clip(OR, vs.map(rc)).concat(clip(SUB, clip(OR, R.filter(r => !r[4]).map(rc)), vs.map(r => rc([r[0]-g, r[1]-.01, r[2]+g, r[3]+.01]))))); }
+  if (P.fx === 'stencil') { const vs = R.filter(r => r[4] === 1), g = P.fa * .5; ink = clip(OR, clip(OR, vs.concat(R.filter(r => r.q)).map(rc)).concat(clip(SUB, clip(OR, R.filter(r => !r[4]).map(rc)), vs.map(r => rc([r[0]-g, r[1]-.01, r[2]+g, r[3]+.01]))))); }
   else ink = clip(OR, R.map(rc));
   const mid = (k, z) => { const t = R.filter(r => r[4] === k).map(r => r[5]).sort((a, b) => a-b); return t.length ? t[t.length >> 1] : z; };
   // 漢字は線が細いので、角や加工の大きさも合わせて小さくする
@@ -132,6 +149,6 @@ function circ(x, y, r) { const k = r*KAP; return { p: [x+r, y], s: [[[x+r, y+k],
 const boxc = (x, y, a, b) => ({ p: [x-a, y-b], s: [[[x+a, y-b]], [[x+a, y+b]], [[x-a, y+b]]] });
 const f1 = v => Math.round(v*10)/10, pt = v => f1(v[0]) + ' ' + f1(1000 - v[1]);
 const svg = c => c.map(k => 'M' + pt(k.p) + k.s.map(s => s.length > 1 ? 'C' + s.map(pt).join(' ') : 'L' + pt(s[0])).join('') + 'Z').join('');
-root.Kaku = { DEF, analyze, stems, orth, build, place, svg, rects };
+root.Kaku = { DEF, analyze, stems, orth, build, place, diag, svg, rects };
 if (typeof module !== 'undefined') module.exports = root.Kaku;
 })(typeof self !== 'undefined' ? self : globalThis);

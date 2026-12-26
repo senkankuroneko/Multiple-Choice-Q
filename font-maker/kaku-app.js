@@ -29,12 +29,12 @@ let sT, warned; const save = () => { clearTimeout(sT); sT = setTimeout(() => wr(
 
 // ---- 字の線 ----
 const extra = c => { const [L, D, R, T] = B.box, w = R-L, h = T-D, X = u => L+w*u, Y = u => D+h*u, v = B.v/2, k = B.h/2; return { '「': [[1, X(.68), Y(.33), T, 1], [0, T-k, X(.68)-v, R, 1]], '」': [[1, X(.32), D, Y(.67), 1], [0, D+k, L, X(.32)+v, 1]], '・': [[1, X(.5), Y(.5)-v, Y(.5)+v, 1]], '…': [.12, .5, .88].map(u => [1, X(u), Y(.5)-v*.7, Y(.5)+v*.7, .7]) }[c]; };
-const kj = c => { const b = KJ?.[c]; if (!b) return null; const [L, D, R, T] = B.box, x = v => L + (v-40)/900*(R-L), y = v => D + (v-50)/900*(T-D); return b.map(([d, m, a, z, w]) => d ? [1, x(m), y(a), y(z), w] : [0, y(m), x(a), x(z), w]); };
+const kj = c => { const b = KJ?.[c]; if (!b) return null; const [L, D, R, T] = B.box, x = v => L + (v-40)/900*(R-L), y = v => D + (v-50)/900*(T-D); return b.map(([d, m, a, z, w, u]) => d === 2 ? [2, x(m), y(a), x(z), y(w), u] : d ? [1, x(m), y(a), y(z), w] : [0, y(m), x(a), x(z), w]); };
 const own = c => S.edits[c] || B.g[c] || kj(c);
 const isK = c => !!KJ?.[c] && !B.g[c], bopt = (c, v) => ({ mono: v, fit: isK(c) });
 function bars(c) { if (own(c)) return own(c); const x = extra(c); if (x) return x; for (const d of [c.normalize('NFKC'), c.toUpperCase(), c.normalize('NFKC').toUpperCase(), { '－': '-', '’': "'", '”': '"', '“': '"' }[c]]) if (d && d !== c && [...d].length === 1 && own(d)) return own(d); return null; }
 const ROT = 'ー－―（）「」()…＝：；', MOV = '、。，．', SML = 'ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ';
-function vbars(c) { const b = bars(c); if (!b) return b; const [L, D, R, T] = B.box, cx = (L+R)/2, cy = (D+T)/2; if (ROT.includes(c)) return b.map(([d, m, a, z, w]) => d ? [0, cy-(m-cx), cx+(a-cy), cx+(z-cy), w] : [1, cx+(m-cy), cy-(z-cx), cy-(a-cx), w]); if (MOV.includes(c)) { const dx = (R-L)*.3, dy = (T-D)*.72; return b.map(([d, m, a, z, w]) => d ? [1, m+dx, a+dy, z+dy, w] : [0, m+dy, a+dx, z+dx, w]); } if (SML.includes(c)) { const dy = (T-D)*.14; return b.map(([d, m, a, z, w]) => d ? [1, m, a+dy, z+dy, w] : [0, m+dy, a, z, w]); } return b; }
+function vbars(c) { const b = bars(c); if (!b) return b; const [L, D, R, T] = B.box, cx = (L+R)/2, cy = (D+T)/2; if (ROT.includes(c)) return b.map(([d, m, a, z, w, u]) => d === 2 ? [2, cx+(a-cy), cy-(m-cx), cx+(w-cy), cy-(z-cx), u] : d ? [0, cy-(m-cx), cx+(a-cy), cx+(z-cy), w] : [1, cx+(m-cy), cy-(z-cx), cy-(a-cx), w]); if (MOV.includes(c)) { const dx = (R-L)*.3, dy = (T-D)*.72; return b.map(([d, m, a, z, w, u]) => d === 2 ? [2, m+dx, a+dy, z+dx, w+dy, u] : d ? [1, m+dx, a+dy, z+dy, w] : [0, m+dy, a+dx, z+dx, w]); } if (SML.includes(c)) { const dy = (T-D)*.14; return b.map(([d, m, a, z, w, u]) => d === 2 ? [2, m, a+dy, z, w+dy, u] : d ? [1, m, a+dy, z+dy, w] : [0, m+dy, a, z, w]); } return b; }
 function glyph(c, D = S.D, v = false) { const hot = D === S.D, k = c + (v ? '|' : ''); if (hot && cache.has(k)) return cache.get(k); const g = K.build(v ? vbars(c) : bars(c), B, D, bopt(c, v)); if (hot) cache.set(k, g); return g; }
 const allChars = () => [...new Set([...Object.keys(B.g), ...Object.keys(S.edits).filter(c => !isK(c)), ...'「」・…'])].sort((a, b) => a.codePointAt(0) - b.codePointAt(0));
 const space = c => c === ' ' ? .5 : c === '　' ? 1 : 0;
@@ -104,7 +104,8 @@ $('vert').onchange = () => { S.vert = $('vert').checked; drawProof(); save(); };
 $('proof').onclick = ev => { const s = ev.target.closest('svg'); if (s?.dataset.c) { open(s.dataset.c); $('editBand').scrollIntoView({ block: 'start' }); } };
 
 // ---- 一字の編集 ----
-const HINT = { sel: 'クリック：線の選択\nドラッグ：移動、四角いつまみで伸縮\nDelete：削除', h: 'ドラッグ：横線の追加', v: 'ドラッグ：縦線の追加' };
+const HINT = { sel: 'クリック：線の選択\nドラッグ：移動、四角いつまみで伸縮\nDelete：削除', h: 'ドラッグ：横線の追加', v: 'ドラッグ：縦線の追加', d: 'ドラッグ：斜め線の追加' };
+const wi = b => b[0] === 2 ? 5 : 4, poly = b => K.diag(b[1], b[2], b[3], b[4], B.v*b[5], B.h*b[5]), tips = b => b[0] === 2 ? [[b[1], b[2]], [b[3], b[4]]] : b[0] ? [[b[1], b[2]], [b[1], b[3]]] : [[b[2], b[1]], [b[3], b[1]]]; // 斜めの線：[2, x, y, x, y, 太さ]
 const cur = () => bars(S.cur) || [], H = () => hist[S.cur] ||= { u: [], r: [] }, snap = () => JSON.stringify(S.edits[S.cur] || null);
 function begin() { H().u.push(snap()); if (H().u.length > 80) H().u.shift(); H().r = []; return S.edits[S.cur] = clone(cur()); }
 function restore(s) { const v = JSON.parse(s); if (v) S.edits[S.cur] = v; else delete S.edits[S.cur]; sel = -1; changed(); }
@@ -114,36 +115,39 @@ const changed = () => { cache.clear(); drawEditor(); drawProof(); if ([...$('gri
 const rect = b => { const t = b[4] * (b[0] ? B.v : B.h) / 2; return b[0] ? [b[1]-t, b[2], b[1]+t, b[3]] : [b[2], b[1]-t, b[3], b[1]+t]; };
 function drawEditor() {
   const L = cur(), [a, d, r, t] = B.box; let s = '<g stroke="var(--line)" stroke-width="1.5">'; for (let x = 0; x <= 10; x++) s += `<path d="M${a+(r-a)*x/10} ${1000-t}V${1000-d}M${a} ${1000-d-(t-d)*x/10}H${r}"/>`; s += '</g>';
-  L.forEach((b, i) => { const q = rect(b); s += `<rect data-e="${i}" x="${q[0]}" y="${1000-q[3]}" width="${q[2]-q[0]}" height="${q[3]-q[1]}" fill="${i === sel ? 'var(--acc)' : 'var(--ink)'}" fill-opacity=".72" stroke="var(--bg)" stroke-width="3"/>`; });
-  if (L[sel]) { const b = L[sel]; [2, 3].forEach(e => { const [x, y] = b[0] ? [b[1], b[e]] : [b[e], b[1]]; s += `<rect data-h="${e}" x="${x-24}" y="${1000-y-24}" width="48" height="48" fill="var(--bg)" stroke="var(--acc)" stroke-width="7"/>`; }); }
-  if (drag?.n) { const q = rect(drag.n); s += `<rect x="${q[0]}" y="${1000-q[3]}" width="${q[2]-q[0]}" height="${q[3]-q[1]}" fill="var(--acc)" fill-opacity=".6"/>`; }
+  const pg = (b, at) => `<polygon ${at} points="${poly(b).map(p => p[0].toFixed(1) + ',' + (1000-p[1]).toFixed(1)).join(' ')}"/>`;
+  L.forEach((b, i) => { const look = `fill="${i === sel ? 'var(--acc)' : 'var(--ink)'}" fill-opacity=".72" stroke="var(--bg)" stroke-width="3"`; if (b[0] === 2) { s += pg(b, `data-e="${i}" ${look}`); return; } const q = rect(b); s += `<rect data-e="${i}" x="${q[0]}" y="${1000-q[3]}" width="${q[2]-q[0]}" height="${q[3]-q[1]}" ${look}/>`; });
+  if (L[sel]) { tips(L[sel]).forEach(([x, y], j) => { const e = j+2; s += `<rect data-h="${e}" x="${x-24}" y="${1000-y-24}" width="48" height="48" fill="var(--bg)" stroke="var(--acc)" stroke-width="7"/>`; }); }
+  if (drag?.n?.[0] === 2) s += pg(drag.n, 'fill="var(--acc)" fill-opacity=".6"'); else if (drag?.n) { const q = rect(drag.n); s += `<rect x="${q[0]}" y="${1000-q[3]}" width="${q[2]-q[0]}" height="${q[3]-q[1]}" fill="var(--acc)" fill-opacity=".6"/>`; }
   $('cv').innerHTML = s; $('cv').style.cursor = tool === 'sel' ? 'default' : 'crosshair';
-  $('tools').innerHTML = [['sel', '選ぶ'], ['h', '横線を引く'], ['v', '縦線を引く']].map(q => `<button data-t="${q[0]}" aria-pressed="${tool === q[0]}">${q[1]}</button>`).join(''); $('hint').textContent = HINT[tool];
+  $('tools').innerHTML = [['sel', '選ぶ'], ['h', '横線を引く'], ['v', '縦線を引く'], ['d', '斜め線を引く']].map(q => `<button data-t="${q[0]}" aria-pressed="${tool === q[0]}">${q[1]}</button>`).join(''); $('hint').textContent = HINT[tool];
   $('curCh').textContent = S.cur; $('curState').textContent = (S.edits[S.cur] ? '修正済み' : L.length ? '元の線' : '線なし') + `・${L.length}本`;
   const g = glyph(S.cur); $('mini').setAttribute('viewBox', `0 0 ${g.adv} 1000`); $('mini').innerHTML = `<path d="${K.svg(g.c)}"/>`;
-  $('undo').disabled = !H().u.length; $('redo').disabled = !H().r.length; $('reset').disabled = !S.edits[S.cur]; $('del').disabled = $('bw').disabled = !L[sel]; const w = Math.round((L[sel]?.[4] || 1) * 100); $('bw').value = w; $('bwo').textContent = w + '%';
+  $('undo').disabled = !H().u.length; $('redo').disabled = !H().r.length; $('reset').disabled = !S.edits[S.cur]; $('del').disabled = $('bw').disabled = !L[sel]; const w = Math.round((L[sel]?.[wi(L[sel])] || 1) * 100); $('bw').value = w; $('bwo').textContent = w + '%';
 }
 const at = ev => { const m = $('cv').getScreenCTM(); return [(ev.clientX-m.e)/m.a, 1000 - (ev.clientY-m.f)/m.d]; }, g5 = v => Math.round(v/5)*5;
 function stick(v, dir, skip) { // 他の線の外側・中心に吸着
-  let r = g5(v), m = 14; cur().forEach((b, i) => { if (i === skip) return; const q = rect(b), c = dir ? [q[0], q[2]] : [q[1], q[3]]; for (const x of c) if (Math.abs(x-v) < m) { m = Math.abs(x-v); r = x; } }); for (const x of dir ? [B.box[0], B.box[2]] : [B.box[1], B.box[3]]) if (Math.abs(x-v) < m) { m = Math.abs(x-v); r = x; } return r; }
+  let r = g5(v), m = 14; cur().forEach((b, i) => { if (i === skip || b[0] === 2) return; const q = rect(b), c = dir ? [q[0], q[2]] : [q[1], q[3]]; for (const x of c) if (Math.abs(x-v) < m) { m = Math.abs(x-v); r = x; } }); for (const x of dir ? [B.box[0], B.box[2]] : [B.box[1], B.box[3]]) if (Math.abs(x-v) < m) { m = Math.abs(x-v); r = x; } return r; }
 $('cv').addEventListener('pointerdown', ev => { if (ev.button) return; ev.preventDefault(); $('cv').focus({ preventScroll: true }); try { $('cv').setPointerCapture(ev.pointerId); } catch {} const p = at(ev), d = ev.target.dataset;
-  if (tool !== 'sel') { const v = tool === 'v' ? 1 : 0; drag = { m: 'new', v, p, n: null }; return; }
+  if (tool !== 'sel') { const v = tool === 'd' ? 2 : tool === 'v' ? 1 : 0; drag = { m: 'new', v, p, n: null }; return; }
   if (d.h) { drag = { m: 'end', e: +d.h, o: clone(cur()[sel]) }; return; }
   sel = d.e === undefined ? -1 : +d.e; drag = sel < 0 ? null : { m: 'mv', p, o: clone(cur()[sel]) }; drawEditor(); });
 $('cv').addEventListener('pointermove', ev => { if (!drag) return; const p = at(ev), D = drag;
+  if (D.m === 'new' && D.v === 2) { D.n = Math.hypot(p[0]-D.p[0], p[1]-D.p[1]) < 30 ? null : [2, ...D.p.map(g5), ...p.map(g5), 1]; return drawEditor(); }
   if (D.m === 'new') { const v = D.v, a = stick(D.p[v], !v), z = stick(p[v], !v); D.n = Math.abs(a-z) < 20 ? null : [v, g5(D.p[1-v]), Math.min(a, z), Math.max(a, z), 1]; return drawEditor(); }
   if (!D.on) { if (D.m === 'mv' && Math.hypot(p[0]-D.p[0], p[1]-D.p[1]) < 6) return; D.on = 1; begin(); }
   const b = S.edits[S.cur][sel], v = b[0];
-  if (D.m === 'end') { const z = stick(p[v], !v, sel); b[D.e] = D.e === 2 ? Math.min(z, b[3]-20) : Math.max(z, b[2]+20); }
+  if (v === 2) { const k = D.m === 'end' ? D.e*2-3 : 0; if (k) { const q = p.map(g5), o = k === 1 ? 3 : 1; if (Math.hypot(q[0]-b[o], q[1]-b[o+1]) >= 30) [b[k], b[k+1]] = q; } else [1, 2, 3, 4].forEach(i => { b[i] = D.o[i] + g5(p[(i+1) % 2] - D.p[(i+1) % 2]); }); }
+  else if (D.m === 'end') { const z = stick(p[v], !v, sel); b[D.e] = D.e === 2 ? Math.min(z, b[3]-20) : Math.max(z, b[2]+20); }
   else { const c = D.o[1] + p[1-v]-D.p[1-v], t = b[4]*(v ? B.v : B.h)/2, lo = stick(c-t, v, sel); b[1] = lo + t; const l = D.o[3]-D.o[2], s = stick(D.o[2] + p[v]-D.p[v], !v, sel); b[2] = s; b[3] = s + l; }
   cache.clear(); drawEditor(); });
 const up = () => { const D = drag; drag = null; if (!D) return; if (D.m === 'new') { if (D.n) { const L = begin(); L.push(D.n); sel = L.length-1; tool = 'sel'; return changed(); } return drawEditor(); } if (D.on) changed(); };
 $('cv').addEventListener('pointerup', up); $('cv').addEventListener('pointercancel', up);
 const del = () => { if (sel < 0) return; begin().splice(sel, 1); sel = -1; changed(); }, undo = () => { const h = H(); if (h.u.length) { h.r.push(snap()); restore(h.u.pop()); } }, redo = () => { const h = H(); if (h.r.length) { h.u.push(snap()); restore(h.r.pop()); } };
-$('cv').addEventListener('keydown', ev => { const k = ev.key, m = ev.ctrlKey || ev.metaKey, a = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowDown: [0, -1], ArrowUp: [0, 1] }[k]; let hit = true; if (m && k.toLowerCase() === 'z') ev.shiftKey ? redo() : undo(); else if (m && k === 'y') redo(); else if (k === 'Delete' || k === 'Backspace') del(); else if (a && sel >= 0) { const b = begin()[sel], s = ev.shiftKey ? 25 : 5, v = b[0]; b[1] += a[1-v]*s; b[2] += a[v]*s; b[3] += a[v]*s; changed(); } else hit = false; if (hit) ev.preventDefault(); });
+$('cv').addEventListener('keydown', ev => { const k = ev.key, m = ev.ctrlKey || ev.metaKey, a = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowDown: [0, -1], ArrowUp: [0, 1] }[k]; let hit = true; if (m && k.toLowerCase() === 'z') ev.shiftKey ? redo() : undo(); else if (m && k === 'y') redo(); else if (k === 'Delete' || k === 'Backspace') del(); else if (a && sel >= 0) { const b = begin()[sel], s = ev.shiftKey ? 25 : 5, v = b[0]; if (v === 2) [1, 2, 3, 4].forEach(i => { b[i] += a[(i+1) % 2]*s; }); else { b[1] += a[1-v]*s; b[2] += a[v]*s; b[3] += a[v]*s; } changed(); } else hit = false; if (hit) ev.preventDefault(); });
 $('tools').onclick = ev => { const t = ev.target.dataset.t; if (t) { tool = t; sel = -1; drawEditor(); } }; $('undo').onclick = undo; $('redo').onclick = redo; $('del').onclick = del;
 $('reset').onclick = () => { H().u.push(snap()); H().r = []; restore('null'); };
-let bl = false; $('bw').addEventListener('input', () => { if (sel < 0) return; if (!bl) { begin(); bl = true; } S.edits[S.cur][sel][4] = $('bw').value / 100; changed(); }); $('bw').addEventListener('change', () => { bl = false; });
+let bl = false; $('bw').addEventListener('input', () => { if (sel < 0) return; if (!bl) { begin(); bl = true; } const b = S.edits[S.cur][sel]; b[wi(b)] = $('bw').value / 100; changed(); }); $('bw').addEventListener('change', () => { bl = false; });
 $('borrow').onclick = () => { const c = [...$('from').value.trim()][0], b = c && bars(c); if (!b) { $('hint').textContent = c ? `「${c}」の線 なし` : '文字を入力'; return; } const q = clone(b); begin().push(...q); changed(); };
 $('find').onsubmit = ev => { ev.preventDefault(); open([...$('ch').value.trim()][0]); }; $('grid').onclick = ev => { const b = ev.target.closest('button'); if (b) { open(b.dataset.c); $('editBand').scrollIntoView({ block: 'start' }); } };
 
@@ -186,7 +190,7 @@ function fromFont(buf) {
   const box = Object.entries(bb).sort((a, b) => b[1]-a[1])[0][0].split(',').map(Number), m = new Map(list.map(p => [p, K.analyze(p, v, h)])), r = { v, h, box, g: {} }; for (const c in g) r.g[c] = m.get(g[c]); return { r, n, ng };
 }
 $('fontFile').onchange = async ev => { const f = ev.target.files[0]; ev.target.value = ''; if (!f) return; try { const { r, n, ng } = fromFont(await f.arrayBuffer()); const keep = S?.shelf || [], no = S?.n || 1; S = { ...fresh(), shelf: keep, n: no, base: r }; B = r; S.D = orig(); S.cur = Object.keys(r.g)[0]; ideas = []; back = []; hist = {}; cache.clear(); drawAll(); save(); say(`${f.name}：${n}字の読み込み 完了` + (ng ? `、対象外 ${ng}字` : '')); } catch (e) { S ? say('読み込み失敗：' + e.message) : $('proof').textContent = '読み込み失敗：' + e.message; } };
-const okBars = b => Array.isArray(b) && b.every(q => Array.isArray(q) && q.length === 5 && q.every(Number.isFinite));
+const okBars = b => Array.isArray(b) && b.every(q => Array.isArray(q) && q.length === (q[0] === 2 ? 6 : 5) && q.every(Number.isFinite));
 const okG = g => g && typeof g === 'object' && Object.entries(g).every(([c, b]) => [...c].length === 1 && okBars(b));
 const okBase = b => b && b.v > 0 && b.h > 0 && Array.isArray(b.box) && b.box.length === 4 && b.box.every(Number.isFinite) && okG(b.g);
 function cleanD(d) { const o = orig(); for (const [, , ks] of GROUPS) for (const [k, , a] of ks) if (d && (typeof a === 'object' ? Object.hasOwn(a, d[k]) : Number.isFinite(d[k]))) o[k] = d[k]; return o; }
