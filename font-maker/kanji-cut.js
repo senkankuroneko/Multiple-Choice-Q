@@ -22,7 +22,8 @@ function square(P, B) { // 字面：B = 書体の標準の枠
   const X = P.flat().map(v => v[0]), Y = P.flat().map(v => v[1]), b = [Math.min(...X), Math.min(...Y), Math.max(...X), Math.max(...Y)];
   const m = [0, 1].map(k => { let lo = Math.min(B[k], b[k]), hi = Math.max(B[k+2], b[k+2]); if (b[k+2]-b[k] > (B[k+2]-B[k])*.84) { lo = b[k]; hi = b[k+2]; } return [lo, 900/(hi-lo)]; });
   const V = P.map(c => c.map(p => [0, 1].map(k => ({ v: LO[k] + (p[k]-m[k][0])*m[k][1], n: 1 })))), root = v => { while (v.r) v = v.r; return v; }, join = (a, b, w) => { a = root(a); b = root(b); if (a === b) return; a.v = (a.v*a.n + b.v*b.n)/(a.n+b.n); a.n += b.n; b.r = a; };
-  const all = [[], []]; V.forEach(c => c.forEach((p, i) => { const q = c[(i+1) % c.length], dx = Math.abs(p[0].v-q[0].v), dy = Math.abs(p[1].v-q[1].v); p.k = dy < dx && dy <= 3 + dx*.012 ? 1 : dx < dy && dx <= 3 + dy*.012 ? 0 : -1; p.l = hyp(dx, dy); }));
+  // 元の水平は誤差なし、垂直は傾き戻しの丸め分だけ補正
+  const all = [[], []]; V.forEach(c => c.forEach((p, i) => { const q = c[(i+1) % c.length], dx = Math.abs(p[0].v-q[0].v), dy = Math.abs(p[1].v-q[1].v); p.k = dy < dx && dy < .9 ? 1 : dx < dy && dx <= (dy < 150 ? 1.4 : 2.4) ? 0 : -1; p.l = hyp(dx, dy); }));
   V.forEach(c => c.forEach((p, i) => { if (p.k >= 0) { const q = c[(i+1) % c.length]; p[p.k].n = q[p.k].n = Math.max(1, p.l/20); } })); V.forEach(c => c.forEach((p, i) => { if (p.k >= 0) { const q = c[(i+1) % c.length]; join(p[p.k], q[p.k]); all[p.k].push(p[p.k]); } }));
   all.forEach(L => { L = [...new Set(L.map(root))].sort((a, b) => a.v-b.v); for (let i = 1; i < L.length; i++) if (root(L[i]).v - root(L[i-1]).v < 9) join(L[i-1], L[i]); });
   return V.map(c => tidy(c.map(p => p.map(v => root(v).v)))).filter(c => c.length > 2);
@@ -41,6 +42,7 @@ function strokes(P) {
   // 走査線ごとの内側の区間
   const rows = [0, 1].map(st => Array.from({ length: 1000/STEP }, (_, i) => span(st, (i+.5)*STEP)));
   const ks = [0, 1].map(st => [...new Set(P.flat().map(p => p[st]))].sort((a, b) => a-b)), seen = new Set(), cand = [], fill = cells(P), ink = new Uint8Array(N*N); fill.forEach(i => { ink[i] = 1; });
+  const wide = ink.slice(); [[3, 0], [-3, 0], [0, 3], [0, -3]].forEach(([x, y]) => cells(P.map(c => c.map(p => [p[0]+x, p[1]+y]))).forEach(i => { wide[i] = 1; })); // 辺の真上の点を内側とみなす
   // 片側の辺しか見えない斜め線：もう片側を標準の太さで補う
   const ghost = a => !a.k ? [] : [.95, .8, .65, .5, .38].map(q => { const c2 = 1/(1+a.k*a.k), up = a.st ? c2 : 1-c2, t = (V0*up + H0*(1-up))*q*hyp(1, a.k); return { ...a, s: -1, c: a.c+t, gh: q }; });
   E.slice().forEach(e => { if (e.s < 0 && e.k) ghost(e).forEach(q => E.push({ ...q, s: 1, c: 2*e.c-q.c })); });
@@ -56,7 +58,7 @@ function strokes(P) {
       const W = a.st ? V0 : H0, f = k ? (() => { const s2 = 1/(1+k*k), t = a.st ? H0*(1-s2) + V0*s2 : V0*(1-s2) + H0*s2; return th/t; })() : w/W;
       const da = Math.abs(Math.round(e[1])-Math.round(e[0])), dc = Math.abs(Math.round(X(e[1]))-Math.round(X(e[0]))), flip = (a.st ? da >= dc*.62 : dc >= da*.62) === !!a.st ? 0 : 1, bar = k ? (a.st ? [2, X(e[0]), e[0], X(e[1]), e[1], f, flip] : [2, e[0], X(e[0]), e[1], X(e[1]), f, flip]) : a.st ? [1, cc, e[0], e[1], f] : [0, cc, e[0], e[1], f], key = bar.map(v => Math.round(v/4*(Math.abs(v) < 5 ? 40 : 1))).join(); if (seen.has(key)) return; seen.add(key);
       if (k && quad(bar).some(p => p[0] < LO[0]-14 || p[0] > HI[0]+14 || p[1] < LO[1]-14 || p[1] > HI[1]+14)) return; // 枠からはみ出す線
-      const c = cells([quad(bar)]); let out = 0; c.forEach(i => { if (!ink[i]) out++; }); if (out > c.length*.14 + 2) return; cand.push({ bar, c, loose: out > c.length*.03 + 2 || loose, out, L, th, k, g: a.gh || b.gh ? .7 : 1 }); }); }); });
+      const c = cells([quad(bar)]); let out = 0; c.forEach(i => { if (!wide[i]) out++; }); if (out > c.length*.14 + 2) return; cand.push({ bar, c, loose: out > c.length*.03 + 2 || loose, out, L, th, k, g: a.gh || b.gh ? .7 : 1 }); }); }); });
   // うかんむりの点など：横線の上に乗る短い塊は縦線として扱う
   cand.forEach(q => { const [d, m, lo, hi, w] = q.bar; if (d !== 0 || hi-lo > 250) return; const t = w*H0/2; if (cand.some(({ bar: v }) => v[0] === 1 && Math.abs(v[1]-V0*v[4]/2-lo) < 14 && Math.abs(v[1]+V0*v[4]/2-hi) < 14 && v[2] < m-t+12 && v[3] > m+t-12 && v[3]-v[2] > t*2 + (w > 1.25 ? -30 : 30))) q.g *= .2; });
   // 重ね貼り：長い線を優先、覆われていない面がなくなるまで
@@ -64,7 +66,7 @@ function strokes(P) {
   for (const loose of [false, true]) for (;;) { let best = null, bs = 0; for (const q of cand) { if (q.loose && !loose) continue; let a = 0; for (const i of q.c) if (ink[i] && !done[i]) a++; if (a < 6 || a < q.c.length*.04) continue; const thin = Math.min(1, q.L/q.th/1.3), s = (a - q.out*(loose ? 3 : 8)) * (a/q.c.length + .25) * (q.L+60) / 400 * thin * q.g; if (s > bs) { bs = s; best = q; } } if (!best) break; best.c.forEach(i => { if (ink[i] && !done[i]) { done[i] = 1; left--; } }); take.push(best); }
   // 残った欠け：囲む長方形で埋める
   const seenC = new Uint8Array(N*N); for (let i = 0; i < N*N; i++) { if (!ink[i] || done[i] || seenC[i]) continue; const st = [i], m = []; seenC[i] = 1; while (st.length) { const c = st.pop(), x = c % N, y = (c-x)/N; m.push([x, y]); [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(([p, q]) => { const X = x+p, Y = y+q, n = Y*N+X; if (X >= 0 && X < N && Y >= 0 && Y < N && ink[n] && !done[n] && !seenC[n]) { seenC[n] = 1; st.push(n); } }); }
-    if (m.length < 5) continue; const x = m.map(v => v[0]), y = m.map(v => v[1]), near = (k, v) => { let q = v, d = 11; ks[k].forEach(z => { if (Math.abs(z-v) < d) { d = Math.abs(z-v); q = z; } }); return q; }, x0 = near(0, Math.min(...x)*G), x1 = near(0, (Math.max(...x)+1)*G), y0 = near(1, Math.min(...y)*G), y1 = near(1, (Math.max(...y)+1)*G); if (Math.min(x1-x0, y1-y0) < 8) continue;
+    if (m.length < 5) continue; const x = m.map(v => v[0]), y = m.map(v => v[1]), near = (k, v) => { let q = v, d = 11; ks[k].forEach(z => { if (Math.abs(z-v) < d) { d = Math.abs(z-v); q = z; } }); return q; }, x0 = near(0, Math.min(...x)*G), x1 = near(0, (Math.max(...x)+1)*G), y0 = near(1, Math.min(...y)*G), y1 = near(1, (Math.max(...y)+1)*G); if (Math.min(x1-x0, y1-y0) < 18) continue;
     const up = y1-y0 >= x1-x0, bar = up ? [1, (x0+x1)/2, y0, y1, (x1-x0)/V0] : [0, (y0+y1)/2, x0, x1, (y1-y0)/H0], c = cells([quad(bar)]); if (c.filter(i => !ink[i]).length <= c.length*.12) { take.push({ bar, c }); c.forEach(i => { done[i] = 1; }); } }
   for (let k = take.length-1; k >= 0; k--) { const o = new Uint8Array(N*N); take.forEach((r, i) => { if (i !== k) r.c.forEach(c => { o[c] = 1; }); }); const lone = take[k].c.filter(c => ink[c] && !o[c]).length; if (lone < 5) take.splice(k, 1); }
   const u = new Uint8Array(N*N); take.forEach(q => q.c.forEach(i => { u[i] = 1; })); let and = 0, or = 0; for (let i = 0; i < N*N; i++) { and += u[i] & ink[i]; or += u[i] | ink[i]; }

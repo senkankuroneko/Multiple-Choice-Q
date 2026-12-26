@@ -133,6 +133,7 @@ function build(bars, B, P, opt = {}) {
   const R = place(bars, B, P); let ink;
   if (P.fx === 'stencil') { const vs = R.filter(r => r[4] === 1), g = P.fa * .5; ink = clip(OR, clip(OR, vs.concat(R.filter(r => r.q)).map(rc)).concat(clip(SUB, clip(OR, R.filter(r => !r[4]).map(rc)), vs.map(r => rc([r[0]-g, r[1]-.01, r[2]+g, r[3]+.01]))))); }
   else ink = clip(OR, R.map(rc));
+  if (opt.fit && P.fx !== 'stencil') ink = off(off(ink, 4, true), -4, true); // 線の継ぎ目の細いすき間を閉じる
   const mid = (k, z) => { const t = R.filter(r => r[4] === k).map(r => r[5]).sort((a, b) => a-b); return t.length ? t[t.length >> 1] : z; };
   // 漢字は線が細いので、角や加工の大きさも合わせて小さくする
   const V = opt.fit ? mid(1, P.v) : P.v, H = opt.fit ? mid(0, P.h) : P.h; if (opt.fit) { const q = Math.min(1, Math.max(V/P.v, H/P.h) * 1.1); P = { ...P, cr: P.cr*q, fil: P.fil*q }; if ('outline inline stencil shadow'.includes(P.fx)) P = { ...P, fa: P.fa*q, fb: P.fb*q }; }
