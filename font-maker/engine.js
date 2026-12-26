@@ -275,7 +275,7 @@ function nodesOf(path, tol = .9) { // 多角形 → 節点(スムーズ/角)
   return r.map((v, i) => { const a = r[(i-1+r.length) % r.length], b = r[(i+1) % r.length]; return [Math.round(v[0]*10)/10, Math.round(v[1]*10)/10, ang(dir(a, v), dir(v, b)) > 31 ? 1 : 0]; });
 }
 
-// 文字を組み立てる。els: 部品の配列 → { c: 輪郭[], adv }
+// 文字を組み立てる。els：部品の配列 → { c: 輪郭[], adv }
 function build(ch, els, S, opt = {}) {
   const lat = isLatin(ch), kana = isHira(ch) || isKata(ch), kan = isKanji(ch);
   const size = (lat ? S.latin : kana ? S.kana : kan ? S.kanji : 100) / 100, sx = size * S.wide / 100, cy = lat ? BASE : 500;

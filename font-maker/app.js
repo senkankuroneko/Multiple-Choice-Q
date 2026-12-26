@@ -85,7 +85,7 @@ const refresh = () => { cache.delete(P.cur); drawEditor(); drawProof(); const t 
 // ---- 編集 ----
 const TOOLS = [['sel', '選ぶ'], ['pen', 'ペン'], ['free', '手描き'], ['rect', '四角'], ['oval', '円'], ['dot', '点']], KINDS = [['s', '線'], ['f', '面'], ['h', '抜き']];
 const TYPES = [['', 'そのまま'], ['㇐', '横画'], ['㇑', '縦画'], ['㇒', '左はらい'], ['㇏', '右はらい'], ['㇔', '点'], ['㇀', '右上はらい'], ['㇆', 'はね']];
-const HINT = { sel: 'クリック:選択\nドラッグ:移動・変形\n節をダブルクリック:角/曲線\n線をダブルクリック:節の追加', pen: 'クリック:節の追加\nドラッグ:曲線の節\n最後の節をクリック/Enter:終了', free: 'ドラッグ:手描き(自動でなめらかに補正)', rect: 'ドラッグ:四角の作成', oval: 'ドラッグ:円の作成', dot: 'クリック:点の配置(大きさは線の太さに連動)' };
+const HINT = { sel: 'クリック：選択\nドラッグ：移動・変形\n節をダブルクリック：角/曲線\n線をダブルクリック：節の追加', pen: 'クリック：節の追加\nドラッグ：曲線の節\n最後の節をクリック/Enter：終了', free: 'ドラッグ：手描き(自動でなめらかに補正)', rect: 'ドラッグ：四角の作成', oval: 'ドラッグ：円の作成', dot: 'クリック：点の配置(大きさは線の太さに連動)' };
 const h = () => hist[P.cur] ||= { u: [], r: [] };
 const snap = () => JSON.stringify(P.g[P.cur] || null);
 function begin() { h().u.push(snap()); if (h().u.length > 80) h().u.shift(); h().r = []; own(); }
@@ -239,7 +239,7 @@ function tidy(q) { // 読み込んだ内容から正しい値だけを取り出�
   for (const c in q.g) { const g = q.g[c]; if ([...c].length === 1 && g && Array.isArray(g.e) && g.e.every(okEl)) { f.g[c] = { e: g.e }; if (Number.isFinite(g.w)) f.g[c].w = g.w; if (Number.isFinite(g.adv)) f.g[c].adv = g.adv; } }
   return f;
 }
-$('openFile').onchange = async ev => { const f = ev.target.files[0]; ev.target.value = ''; if (!f) return; try { const q = tidy(JSON.parse(await f.text())); if (!q) throw 0; P = q; for (const k in hist) delete hist[k]; skel.clear(); cache.clear(); sel = []; node = -1; drawAll(); save(); say(`「${P.name}」 読み込み完了`); } catch { say('読み込み失敗。対応ファイル:フォント工房の .json'); $('exportBand').scrollIntoView(); } };
+$('openFile').onchange = async ev => { const f = ev.target.files[0]; ev.target.value = ''; if (!f) return; try { const q = tidy(JSON.parse(await f.text())); if (!q) throw 0; P = q; for (const k in hist) delete hist[k]; skel.clear(); cache.clear(); sel = []; node = -1; drawAll(); save(); say(`「${P.name}」 読み込み完了`); } catch { say('読み込み失敗。対応ファイル：フォント工房の .json'); $('exportBand').scrollIntoView(); } };
 
 function toPath(c, map = (x, y) => [x, y]) { // y を上向きにし、外側の輪郭を反時計回りにする
   const p = new opentype.Path(), T = (x, y) => { const v = map(x, y); return [Math.round(v[0]), Math.round(E.BASE - v[1])]; };
@@ -274,7 +274,7 @@ $('export').onclick = async () => {
     const f = await makeFont(r => { bar.style.width = r * 92 + '%'; say(r < 1 ? `字形の作成中… ${Math.round(r * 100)}%` : 'ファイルの作成中…'); });
     bar.style.width = '100%'; const mb = (f.buf.byteLength / 1048576).toFixed(1);
     say(await give(f.ascii.replace(/ /g, '') + '-Regular.otf', f.buf) ? `${f.n} 字の書き出し 完了(${mb} MB)。ファイルを開いてインストール` : '保存の中止');
-  } catch (e) { say('書き出し失敗:' + e.message); }
+  } catch (e) { say('書き出し失敗：' + e.message); }
   $('bar').hidden = true; b.disabled = false;
 };
 
