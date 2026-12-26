@@ -34,6 +34,7 @@ const H = { // 半角(ベースライン 880)
   "'": '500,180 500,370', '"': '430,180 430,370|570,180 570,370', '`': '440,170 560,290', '^': '330,420 500,190 670,420', '~': '270,590 ~350,520 ~430,520 ~570,600 ~650,600 730,530', '*': '500,180 500,460|380,250 620,390|620,250 380,390',
   '%': '740,190 260,870|~300,190 ~410,320 ~300,450 ~190,320 ~300,190 *.85|~700,610 ~810,740 ~700,870 ~590,740 ~700,610 *.85', '#': '430,190 350,870|660,190 580,870|230,410 780,410|210,650 760,650'
 };
+if (!root.Kana) require('./kana.js');
 const V = { // 縦書き用：r=90度回転 / m=右上へ寄せる / s=小書き
   r: 'ー―－〜～…‥「」『』（）［］｛｝〈〉《》【】〔〕：；＝＿｜→←↑↓', m: '。、．，', s: 'ぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョヮヵヶ'
 };
@@ -46,6 +47,6 @@ const parse = s => s.split('|').map(e => {
 });
 const HALF = {}; for (let i = 0x21; i < 0x7f; i++) HALF[String.fromCharCode(i + 0xfee0)] = String.fromCharCode(i);
 HALF['’'] = "'"; const COPY = { '＠': '@', '＆': '&', '＄': '$', '￥': '¥' }, BACK = {}; for (const k in COPY) BACK[COPY[k]] = k;
-root.Symbols = { T, H, V, HALF, BACK, get: c => T[c] ? parse(T[c]) : H[c] ? parse(H[c]) : null };
+root.Symbols = { T, H, V, HALF, BACK, get: c => root.Kana.get(c, parse) ? root.Kana.get(c, parse) : T[c] ? parse(T[c]) : H[c] ? parse(H[c]) : null };
 if (typeof module !== 'undefined') module.exports = root.Symbols;
 })(typeof self !== 'undefined' ? self : globalThis);

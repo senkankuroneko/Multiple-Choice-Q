@@ -11,8 +11,8 @@ const isLatin = c => c.charCodeAt(0) < 0x250 && c !== '×' && c !== '÷';
 const isKanji = c => /[\u3400-\u9fff々〆]/.test(c);
 const SMALL = 'ぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョヮヵヶ';
 
-const DEFAULT = { weight: 78, ratio: .88, taper: .1, uroko: 0, round: 0, thin: 1, form: 1,
-  kanji: 96, kana: 92, latin: 100, wide: 100, slant: 0, track: 0, prop: 0 };
+const DEFAULT = { weight: 74, ratio: .88, taper: .1, uroko: 0, round: 0, thin: 1, form: 1,
+  kanji: 100, kana: 100, latin: 100, wide: 100, slant: 0, track: 0, prop: 0 };
 
 // ---- 曲線 ----
 function bez(f) { // [x,y, c1x,c1y,c2x,c2y,x,y, ...] → 点列
@@ -96,6 +96,17 @@ function near(pt, line) { // 折れ線上の最近点
   }
   return best;
 }
+// 漢字の大きさと中心をそろえる
+function fill(ps) {
+  const a = [0, 1].map(k => { let lo = 1e9, hi = -1e9; ps.forEach(p => p.forEach(v => { lo = Math.min(lo, v[k]); hi = Math.max(hi, v[k]); })); return [lo, hi]; });
+  // 国・図のような囲みは大きく見えるので少し控える
+  const side = [a[0][0], a[0][1]].every(x => ps.some(p => { const q = p.filter(v => Math.abs(v[0]-x) < 45), y = q.map(v => v[1]); return q.length && Math.max(...y) - Math.min(...y) > (a[1][1]-a[1][0]) * .7; }));
+  const full = side ? [810, 830] : [890, 870], f = a.map(([lo, hi], k) => {
+    const w = hi - lo, g = w * 1.17, to = w < 120 ? w : g > 730 ? g + (full[k] - g) * .8 : g, c = (lo + hi) / 2;
+    return [to / Math.max(w, 1), c, 500 + (c - 500) * (w < 120 ? 1 : g > 730 ? .1 : .45)];
+  });
+  return ps.map(p => p.map(v => [f[0][2] + (v[0]-f[0][1])*f[0][0], f[1][2] + (v[1]-f[1][1])*f[1][0]]));
+}
 function skeleton(ch, raw, form) {
   const kan = isKanji(ch), rigid = form && !isHira(ch), lat = isLatin(ch);
   let ps = raw.map(s => { let p = resample(bez(s.slice(1)), 10); return lat ? p : trim(p); });
@@ -105,6 +116,7 @@ function skeleton(ch, raw, form) {
     ps.forEach((p, i) => { if ('㇐㇕㇆㇖㇇'.includes(types[i])) { const q = p.slice(0, (corners(p, wide)[0] || p.length) ), a = q[0], b = q[q.length-1], dx = b[0]-a[0]; if (dx > 120) sl.push([(b[1]-a[1])/dx, dx]); } });
     if (sl.length) { sl.sort((a, b) => a[0]-b[0]); const m = Math.max(-.16, Math.min(.05, sl[sl.length >> 1][0])); ps = ps.map(p => p.map(v => [v[0], v[1] - m*(v[0]-500)])); }
   }
+  if (kan) ps = fill(ps);
   const out = ps.map((p, si) => {
     const t = types[si], cs = [0, ...corners(p, wide), p.length - 1], secs = [];
     for (let k = 0; k < cs.length - 1; k++) {
@@ -114,14 +126,19 @@ function skeleton(ch, raw, form) {
       let a = q[0], b = q[q.length-1]; const L = hyp(b[0]-a[0], b[1]-a[1]), u = dir(a, b);
       const dev = Math.max(...q.map(v => Math.abs((v[0]-a[0])*u[1] - (v[1]-a[1])*u[0])));
       const s = { q, a, b, u, kind: 'c' };
-      const slack = '㇐㇑'.includes(t) && t ? .09 : .045;
+      const slack = t === '㇁' && form === 1 && !k ? .2 : '㇐㇑'.includes(t) && t ? .09 : .045;
       if (rigid && L > lens(q).pop() * .9 && dev < Math.max(9, L * slack)) {
-        const free = '㇒㇏㇔㇀㇃㇓'.includes(t) && t;
+        const flatFoot = t === '㇏' && kan && L > 480 && Math.abs(u[1]) < .42; // しんにょうの底
+        const free = '㇒㇏㇔㇀㇃㇓'.includes(t) && t && !flatFoot;
         s.kind = 's';
-        if (!free && Math.abs(u[1]) < .21) { const y = (a[1]+b[1])/2; s.a = [a[0], y]; s.b = [b[0], y]; s.u = [Math.sign(u[0]) || 1, 0]; s.kind = 'h'; }
-        else if (!free && Math.abs(u[0]) < (t === '㇑' ? .3 : '㇕㇆'.includes(t) && t && k === 1 ? (kan ? .3 : ch === 'ロ' ? .4 : 0) : .16) && L > 60) { const x = q.map(v => v[0]).sort((m, n) => m-n)[q.length >> 1]; s.a = [x, a[1]]; s.b = [x, b[1]]; s.u = [0, Math.sign(u[1]) || 1]; s.kind = 'v'; }
+        if (!free && Math.abs(u[1]) < (flatFoot ? .42 : .21)) { const y = (a[1]+b[1])/2; s.a = [a[0], y]; s.b = [b[0], y]; s.u = [Math.sign(u[0]) || 1, 0]; s.kind = 'h'; }
+        else if (!free && Math.abs(u[0]) < ('㇑㇁'.includes(t) && t ? .3 : '㇕㇆'.includes(t) && t && k === 1 ? (kan ? .42 : ch === 'ロ' ? .4 : 0) : .16) && L > 60) { const x = q.map(v => v[0]).sort((m, n) => m-n)[q.length >> 1]; s.a = [x, a[1]]; s.b = [x, b[1]]; s.u = [0, Math.sign(u[1]) || 1]; s.kind = 'v'; }
       }
       secs.push(s);
+    }
+    if (kan && form === 1 && secs.length > 1 && '㇆㇚㇁'.includes(t) && t) { // ゴシックのはねは短く左へ
+      const z = secs[secs.length-1], y = secs[secs.length-2], L = hyp(z.b[0]-z.a[0], z.b[1]-z.a[1]);
+      if (L < 230 && y.kind === 'v') { const b = y.b[1] - 8, x = y.b[0]; Object.assign(z, { kind: 'h', a: [x, b], b: [x - Math.max(70, Math.min(135, L)), b], u: [-1, 0] }); }
     }
     // 角は両側の線の交点に置く
     for (let k = 0; k < secs.length - 1; k++) {
@@ -164,7 +181,7 @@ function skeleton(ch, raw, form) {
       s[e ? 'b' : 'a'] = tip < 50 ? 2 : 1;
     }));
   }
-  out.forEach(s => { delete s.s0; delete s.s1; if (lat) s.p.forEach(v => { v[1] += 28; }); });
+  out.forEach(s => { delete s.s0; delete s.s1; if (lat) s.p.forEach(v => { v[0] = Math.round(500 + (v[0]-500)*.88); v[1] += 28; }); });
   return out;
 }
 function cross(line, pt, horiz) { // pt を通る水平/垂直線と折れ線の、いちばん近い交点
@@ -281,21 +298,21 @@ function build(ch, els, S, opt = {}) {
   const size = (lat ? S.latin : kana ? S.kana : kan ? S.kanji : 100) / 100, sx = size * S.wide / 100, cy = lat ? BASE : 500;
   const X = x => 500 + (x-500)*sx, Y = y => cy + (y-cy)*size;
   const strokes = els.filter(e => e.k === 's').length;
-  const n = Math.max(0, strokes - 4), thin = kan ? 1 / (1 + S.thin * .042 * n) : 1;
+  const n = Math.max(0, strokes - 4), thin = kan ? 1 / (1 + S.thin * .024 * n) : 1;
   let V = S.weight * thin * (opt.w || 1), H = V * S.ratio;
-  if (SMALL.includes(ch)) { V *= .86; H *= .86; }
+  if (SMALL.includes(ch)) { V *= .92; H *= .92; }
   if (kana) H += (V - H) * .22;
   if (lat) H += (V - H) * .12;
   H = Math.max(H, 9); V = Math.max(V, 9);
   if (kan) { // 線と線のすき間がつぶれないように太さを抑える
-    const g = gaps(els); H = Math.min(H, Math.max(12, g[0] * size * .68, H * .55)); V = Math.min(V, Math.max(14, g[1] * sx * .76, V * .6));
+    const g = gaps(els); H = Math.min(H, Math.max(12, g[0] * size * .7, H * .6)); V = Math.min(V, Math.max(14, g[1] * sx * .76, V * .6));
   }
-  if (kana) V *= S.uroko ? .84 : .95;
+  if (kana) { V *= S.uroko ? .84 : .93; H *= .94; }
   let ink = [], batch = [];
   const flush = () => { if (batch.length) { ink = clip(C.ClipType.ctUnion, ink.concat(batch)); batch = []; } };
   for (const e of els) {
     const p = e.p.map(v => [X(v[0]), Y(v[1]), v[2]]);
-    if (e.k === 's') strokePolys({ ...e, p }, { V, H, S: kan || isKata(ch) || S.uroko === 0 ? S : { ...S, uroko: 0 }, kana: isHira(ch) }).forEach(q => batch.push(toC(q)));
+    if (e.k === 's') strokePolys({ ...e, p }, { V, H, S: kan || S.uroko === 0 ? S : { ...S, uroko: 0 }, kana: isHira(ch) }).forEach(q => batch.push(toC(q)));
     else if (e.k === 'd') { const r = V * .62 * (e.w || 1), [x, y] = p[0]; batch.push(toC(S.uroko ? circle(x, y, r) : [[x-r, y-r], [x+r, y-r], [x+r, y+r], [x-r, y+r]])); }
     else if (p.length > 2) { flush(); const q = C.Clipper.SimplifyPolygon(toC(flat(p, true)), 1); if (e.k === 'h') ink = clip(C.ClipType.ctDifference, ink, q); else batch.push(...q); }
   }

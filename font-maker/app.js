@@ -17,18 +17,20 @@ const RANGES = [['kana', 'かな・英数字・記号', ['hira','kata','latin','
 const known = new Set(Object.values(SETS).flatMap(s => [...s[1]]));
 const PRE = [
   ['ゴシック', {}], ['細ゴシック', { weight: 38, ratio: .95 }], ['極太ゴシック', { weight: 132, ratio: .78, taper: .12 }],
-  ['丸ゴシック', { weight: 82, ratio: .96, taper: 0, round: 1 }], ['明朝', { weight: 70, ratio: .24, taper: .95, uroko: 1, kana: 90 }],
-  ['太明朝', { weight: 118, ratio: .2, taper: .92, uroko: 1, kana: 90 }], ['ペン字', { weight: 46, ratio: .9, taper: .5, round: .8, form: 0, kana: 90 }]
+  ['丸ゴシック', { weight: 82, ratio: .96, taper: 0, round: 1 }], ['明朝', { weight: 70, ratio: .24, taper: .95, uroko: 1 }],
+  ['太明朝', { weight: 118, ratio: .2, taper: .92, uroko: 1 }], ['ペン字', { weight: 46, ratio: .9, taper: .5, round: .8, form: 0 }]
 ];
 const pct = v => Math.round(v) + '%', p100 = v => Math.round(v * 100) + '%';
 const SL = [ // キー, 名前, 最小, 最大, 刻み, 表示
   ['weight', '太さ', 12, 180, 1, v => v], ['ratio', '横線の太さ(縦線に対して)', .12, 1.1, .01, p100], ['taper', 'はらいの細り', 0, 1, .01, p100], ['uroko', 'うろこ', 0, 1.6, .05, p100],
-  ['round', '角の丸み', 0, 1, .05, p100], ['thin', '画数の多い字を細く', 0, 2, .05, p100], ['kanji', '漢字の大きさ', 70, 110, 1, pct], ['kana', 'かなの大きさ', 70, 110, 1, pct],
+  ['round', '角の丸み', 0, 1, .05, p100], ['thin', '画数の多い字を細く', 0, 2, .05, p100], ['kanji', '漢字の大きさ', 70, 115, 1, pct], ['kana', 'かなの大きさ', 70, 115, 1, pct],
   ['latin', '英数字の大きさ', 70, 120, 1, pct], ['wide', '平体・長体(横幅)', 60, 140, 1, pct], ['slant', '傾き', -15, 20, 1, v => v + '°'], ['track', '字間', -80, 200, 5, v => v]
 ];
 
+const formOf = S => S.form ? (S.uroko ? 2 : 1) : 0; // 0：手書き 1：ゴシック 2：明朝
+
 // ---- 状態 ----
-const fresh = () => ({ v: 1, name: 'わたしのフォント', ascii: 'MyFont', S: { ...E.DEFAULT }, pre: 'ゴシック', g: {}, text: '春の夜、風と文字をつくる。\nカタカナもABCも123も', vert: false, ps: 84, cur: '永', set: 'hira', page: 0, range: 'joyo', guide: false });
+const fresh = () => ({ v: 2, name: 'わたしのフォント', ascii: 'MyFont', S: { ...E.DEFAULT }, pre: 'ゴシック', g: {}, text: '春の夜、風と文字をつくる。\nカタカナもABCも123も', vert: false, ps: 84, cur: '永', set: 'hira', page: 0, range: 'joyo', guide: false });
 let P = fresh(), B = {}, B2 = null, cache = new Map(), skel = new Map(), clipb = null, msgT;
 let tool = 'sel', kind = 's', sel = [], node = -1, draft = null;
 const hist = {}; // 文字ごとの取り消し履歴
@@ -46,10 +48,10 @@ const need2 = async () => { if (!B2) { const d = await load('base2.json'); B2 = 
 
 // ---- 字形 ----
 function base(c) {
-  const k = c + P.S.form; if (skel.has(k)) return skel.get(k);
+  const k = c + formOf(P.S); if (skel.has(k)) return skel.get(k);
   let r = Y.get(c);
   if (!r && Y.BACK[c]) r = Y.get(Y.BACK[c]);
-  if (!r && B[c]) r = E.skeleton(c, B[c], P.S.form);
+  if (!r && B[c]) r = E.skeleton(c, B[c], formOf(P.S));
   if (!r && Y.HALF[c]) { r = clone(base(Y.HALF[c])); r.forEach(e => e.p.forEach(v => { v[1] -= 20; })); }
   skel.set(k, r || []); return r || [];
 }
@@ -63,7 +65,7 @@ function drawProof() {
   $('proof').innerHTML = P.text.split('\n').map(l => '<div class="ln">' + [...l].map(c => c === ' ' ? '<svg style="width:.3em" viewBox="0 0 300 1000"></svg>' : c === '　' ? '<svg style="width:1em" viewBox="0 0 1000 1000"></svg>' : gsvg(c, v, `data-c="${esc(c)}"${els(c).length ? '' : ' class="none"'}`)).join('') + '</div>').join('');
 }
 function drawPresets() {
-  $('presets').innerHTML = PRE.map(([n, s], i) => { const S = { ...E.DEFAULT, ...s }, g = E.build('永', E.skeleton('永', B['永'], S.form), S); return `<button data-i="${i}" aria-pressed="${P.pre === n}"><svg viewBox="0 0 1000 1000"><path d="${E.svg(g.c)}"/></svg>${n}</button>`; }).join('');
+  $('presets').innerHTML = PRE.map(([n, s], i) => { const S = { ...E.DEFAULT, ...s }, g = E.build('永', E.skeleton('永', B['永'], formOf(S)), S); return `<button data-i="${i}" aria-pressed="${P.pre === n}"><svg viewBox="0 0 1000 1000"><path d="${E.svg(g.c)}"/></svg>${n}</button>`; }).join('');
 }
 function drawSliders() {
   $('sliders').innerHTML = SL.map(([k, n, a, b, s, f]) => `<label for="s-${k}">${n}<output id="o-${k}">${f(P.S[k])}</output><input type="range" id="s-${k}" data-k="${k}" min="${a}" max="${b}" step="${s}" value="${P.S[k]}"></label>`).join('') +
@@ -232,9 +234,10 @@ $('saveBtn').onclick = async () => { try { if (await give(safe(P.name) + '.json'
 $('openBtn').onclick = () => $('openFile').click();
 const okEl = e => e && 'sdfh'.includes(e.k) && e.k && Array.isArray(e.p) && e.p.length && e.p.every(v => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite)) && /^[\u31c0-\u31ef]?$/.test(e.t || '') && Number.isFinite(e.w ?? 1);
 function tidy(q) { // 読み込んだ内容から正しい値だけを取り出す
-  const f = fresh(), num = (v, d) => Number.isFinite(v) ? v : d; if (!q || q.v !== 1 || typeof q.g !== 'object' || !q.g) return null;
+  const f = fresh(), num = (v, d) => Number.isFinite(v) ? v : d; if (!q || ![1, 2].includes(q.v) || typeof q.g !== 'object' || !q.g) return null;
   for (const k of ['name', 'ascii', 'text', 'cur', 'pre']) if (typeof q[k] === 'string') f[k] = q[k]; for (const k of ['vert', 'guide']) f[k] = !!q[k];
   for (const k in f.S) f.S[k] = num(q.S?.[k], f.S[k]); f.ps = num(q.ps, f.ps); f.page = num(q.page, 0); if (SETS[q.set]) f.set = q.set; if (RANGES.some(r => r[0] === q.range)) f.range = q.range;
+  if (q.v === 1) { if (f.S.kanji === 96) f.S.kanji = 100; if (f.S.kana <= 92) f.S.kana = 100; if (f.S.weight === 78) f.S.weight = 74; }
   f.cur = [...f.cur][0] || '永';
   for (const c in q.g) { const g = q.g[c]; if ([...c].length === 1 && g && Array.isArray(g.e) && g.e.every(okEl)) { f.g[c] = { e: g.e }; if (Number.isFinite(g.w)) f.g[c].w = g.w; if (Number.isFinite(g.adv)) f.g[c].adv = g.adv; } }
   return f;
