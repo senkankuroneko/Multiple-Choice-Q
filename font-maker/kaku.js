@@ -38,25 +38,37 @@ function analyze(cs, V, H) {
 
 // ---- 組み立て ----
 const warp = (u, g) => u <= 0 || u >= 1 || !g ? u : Math.pow(u, Math.pow(2, -g));
-// 斜めの線 [2, x0, y0, x1, y1, 太さ倍率] → 四角形。急な線は端を水平に、ゆるい線は端を垂直に切る
-function diag(x0, y0, x1, y1, V, H) {
+// 斜めの線 [2, x0, y0, x1, y1, 太さ倍率, 切り方] → 四角形。切り方 0：急な線は端が水平、ゆるい線は端が垂直 1：その逆
+const level = (dx, dy, flip) => (Math.abs(dy) >= Math.abs(dx)*.62) !== !!flip; // 端が水平か
+function diag(x0, y0, x1, y1, V, H, flip) {
   const dx = x1-x0, dy = y1-y0, l = hyp(dx, dy) || 1, s = Math.abs(dx)/l, c = Math.abs(dy)/l, t = V*c*c + H*s*s;
-  if (Math.abs(dy) >= Math.abs(dx)*.62) { const w = t/c/2; return [[x0-w, y0], [x0+w, y0], [x1+w, y1], [x1-w, y1]]; }
+  if (level(dx, dy, flip)) { const w = t/c/2; return [[x0-w, y0], [x0+w, y0], [x1+w, y1], [x1-w, y1]]; }
   const w = t/s/2; return [[x0, y0-w], [x0, y0+w], [x1, y1+w], [x1, y1-w]];
 }
+// 漢字の太さの変化率。太い案：上限でつぶれ防止、細い案：かなの太さに近づけて細りすぎ防止
+const rate = (P, r, w) => !P.cap ? r : r >= 1 ? Math.min(r, 1.2 + Math.max(0, w-.5)) : w > 0 && w < 1 ? r * Math.pow(w, r-1) : r;
+// 斜めの線まわりの空き：[太さ, 隣の線までの最小の空き]（縦線・急な線は左右、横線・ゆるい線は上下）
+const roomC = new WeakMap(), quadOf = (b, B) => { if (b[0] === 2) return diag(b[1], b[2], b[3], b[4], B.v*b[5], B.h*b[5], b[6]); const t = b[4] * (b[0] ? B.v : B.h) / 2; return b[0] ? [[b[1]-t, b[2]], [b[1]+t, b[2]], [b[1]+t, b[3]], [b[1]-t, b[3]]] : [[b[2], b[1]-t], [b[3], b[1]-t], [b[3], b[1]+t], [b[2], b[1]+t]]; };
+function room(all, B) {
+  const key = all.join(), old = roomC.get(all); if (old?.key === key) return old.o; const Qd = all.map(b => quadOf(b, B)), cut = (q, k, t) => { let a = 1e9, z = -1e9; for (let i = 0; i < 4; i++) { const p = q[i], r = q[(i+1) % 4]; if ((p[k] <= t) !== (r[k] <= t)) { const v = p[1-k] + (t-p[k])/(r[k]-p[k])*(r[1-k]-p[1-k]); a = Math.min(a, v); z = Math.max(z, v); } } return a > z ? null : [a, z]; };
+  const o = all.map((b, i) => { const k = b[0] === 2 ? (level(b[3]-b[1], b[4]-b[2], b[6]) ? 1 : 0) : b[0], s = Qd[i].map(p => p[k]), lo = Math.min(...s), hi = Math.max(...s); let g = 1e9, w = 0; for (let n = 0; n < 16; n++) { const t = lo + (hi-lo)*(n+.5)/16, c = cut(Qd[i], k, t); if (!c) continue; w = Math.max(w, c[1]-c[0]); const near = [1e9, 1e9], hit = [0, 0]; all.forEach((q, j) => { if (j === i || (b[0] < 2 && q[0] < 2)) return; const e = cut(Qd[j], k, t); if (!e) return; if (e[0] > c[1]) near[1] = Math.min(near[1], e[0]-c[1]); else if (e[1] < c[0]) near[0] = Math.min(near[0], c[0]-e[1]); else { if (e[1] > c[1]) hit[1] = 1; if (e[0] < c[0]) hit[0] = 1; } }); near.forEach((v, z) => { if (!hit[z] && v > 6) g = Math.min(g, v); }); } return [w, g]; });
+  roomC.set(all, { key, o }); return o;
+}
 function place(all, B, P, wide = P.w) {
-  const bars = all.filter(b => b[0] < 2), D = all.filter(b => b[0] === 2), R = placeBars(bars, B, P, wide); if (!D.length) return R;
-  const [L, Bt, Rt, Tp] = B.box, oy = (Bt+Tp)/2 - P.ht/2, cap = (r, w) => P.cap ? Math.min(r, 1.2 + Math.max(0, w-.5)) : r;
+  const bars = all.filter(b => b[0] < 2), D = all.filter(b => b[0] === 2); if (!D.length) return placeBars(bars, B, P, wide);
+  const rm = P.cap ? room(all, B) : null, kx = Math.min(1, wide / (B.box[2]-B.box[0])), ky = Math.min(1, P.ht / (B.box[3]-B.box[1])), most = (b, hz) => { if (!rm) return 1e9; const [w, g] = rm[all.indexOf(b)], k = hz ? kx : ky; return w*k + Math.max(0, g*k-38); }, R = placeBars(bars, B, P, wide, bars.map(b => most(b, b[0])));
+  const [L, Bt, Rt, Tp] = B.box, oy = (Bt+Tp)/2 - P.ht/2, cap = (r, w) => rate(P, r, w);
   const node = (k, old, v) => { let n = 0, s = 0; bars.forEach((b, i) => { if (b[0] === k && Math.abs(b[1]-old) < 14) { s += k ? (R[i][0]+R[i][2])/2 : (R[i][1]+R[i][3])/2; n++; } }); return n ? s/n : v; };
-  D.forEach(([, x0, y0, x1, y1, w]) => { const V = B.v*w*cap(P.v/B.v, w), H = B.h*w*cap(P.h/B.h, w), steep = Math.abs(y1-y0) >= Math.abs(x1-x0)*.62, q0 = diag(x0, y0, x1, y1, B.v*w, B.h*w), ow = steep ? q0[1][0]-q0[0][0] : 0, sc = wide/(Rt-L), nw = steep ? ow * (P.v/B.v > 1 ? cap(P.v/B.v, w) : P.v/B.v) : 0;
-    const X = x => node(1, x, nw/2 + (x-L-ow/2) / Math.max(1, Rt-L-ow) * (wide-nw)), Y = y => node(0, y, oy + warp((y-Bt)/(Tp-Bt), P.grav)*P.ht); const r = [0, 0, 0, 0, 2, V]; r.q = diag(X(x0), Y(y0), X(x1), Y(y1), V, H);
+  D.forEach(b => { const [, x0, y0, x1, y1, w, flip] = b; let V = B.v*w*cap(P.v/B.v, w), H = B.h*w*cap(P.h/B.h, w); const steep = level(x1-x0, y1-y0, flip), q0 = diag(x0, y0, x1, y1, B.v*w, B.h*w, flip), ow = steep ? q0[1][0]-q0[0][0] : 0, ql = diag(x0, y0, x1, y1, V, H, flip), f = Math.min(1, most(b, steep) / (steep ? ql[1][0]-ql[0][0] : ql[1][1]-ql[0][1])), nw = steep ? ow * cap(P.v/B.v, w) * f : 0; V *= f; H *= f;
+    const X = x => node(1, x, nw/2 + (x-L-ow/2) / Math.max(1, Rt-L-ow) * (wide-nw)), Y = y => node(0, y, oy + warp((y-Bt)/(Tp-Bt), P.grav)*P.ht); const r = [0, 0, 0, 0, 2, V]; const e = [X(x0), Y(y0), X(x1), Y(y1)]; r.q = diag(...e, V, H, level(e[2]-e[0], e[3]-e[1]) !== steep); // 端の切り方は元のまま
     if (!steep) { const m = [Math.max(...r.q.map(q => q[1])) - oy-P.ht, Math.min(...r.q.map(q => q[1])) - oy], s = y0 >= Bt && y1 >= Bt && y0 <= Tp && y1 <= Tp ? Math.max(0, m[0]) + Math.min(0, m[1]) : 0; r.q = r.q.map(q => [q[0], q[1]-s]); } // 枠からのはみ出しを戻す
+    if (P.cap) { const xs = r.q.map(q => q[0]), s = x0 >= L && x1 >= L && x0 <= Rt && x1 <= Rt ? Math.max(0, Math.max(...xs)-wide-12) + Math.min(0, Math.min(...xs)+12) : 0; if (s) r.q = r.q.map(q => [q[0]-s, q[1]]); }
     R.push(r); });
   return R;
 }
-function placeBars(bars, B, P, wide = P.w) { // 骨組み → 長方形
+function placeBars(bars, B, P, wide = P.w, most = []) { // 骨組み → 長方形
   const L = B.box[0], D = B.box[1], W = B.box[2]-L, T = B.box[3]-D, nw = wide, nh = P.ht, ox = 0, oy = (B.box[1] + B.box[3])/2 - nh/2;
-  const old = bars.map(b => b[4] * (b[0] ? B.v : B.h)), th = bars.map(b => { const o = b[4] * (b[0] ? B.v : B.h); const t = b[4] * (b[0] ? P.v : P.h) || o; return P.cap ? Math.min(t, o * (1.2 + Math.max(0, b[4]-.5))) : t; }); // cap：漢字のつぶれ防止
+  const old = bars.map(b => b[4] * (b[0] ? B.v : B.h)), th = bars.map(b => { const o = b[4] * (b[0] ? B.v : B.h); const t = b[4] * (b[0] ? P.v : P.h) || o; return P.cap ? o * rate(P, (b[0] ? P.v/B.v : P.h/B.h) || 1, b[4]) : t; }).map((t, i) => Math.min(t, most[i] ?? 1e9));
   const cen = i => { const b = bars[i]; if (b[0]) { const u = (b[1]-L-old[i]/2) / Math.max(1, W-old[i]); return ox + th[i]/2 + u*(nw-th[i]); } const u = (b[1]-D-old[i]/2) / Math.max(1, T-old[i]); return oy + th[i]/2 + warp(u, P.grav)*(nh-th[i]); };
   // 平行な線どうしのすき間を守る
   for (let k = 0; k < 6; k++) { let hit = false; const c = bars.map((_, i) => cen(i));

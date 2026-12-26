@@ -8,11 +8,14 @@
 - 使い方：`font-maker/index.html` を Web サーバー経由で開き、自作フォント（.ttf / .otf）を読み込み
 - `kaku.js`：分解と組み立て
 - `kaku-app.js`：画面、案づくり、書き出し
-- `kaku-kanji.json`：縦線・横線・斜め線に組み直した漢字の骨組み（KanjiVG 由来、CC BY-SA 3.0）
-- `kaku-parts.js`：漢字のパーツの型（手で設計、約370種）
-- `kanji-gen.js`：型を並べて漢字データを作成、すき間と太さの自動調整
-- `parts-layout.json`：パーツ名と外枠の一覧（`kanji-gen.js` の入力、git の対象外）
+- `kaku-kanji.json`：縦線・横線・斜め線に分解した漢字の骨組み（2,999字）
+- `kanji-cut.js`：漢字データの作成。元フォントの輪郭の直立化・正方形化・線への分解
+  - 実行：`node kanji-cut.js <clipper.js> <opentype.js> <851Gkktt_005.ttf>`
 - `kaku-base.json`：最初から表示する骨組み（任意、git の対象外）
+- 漢字の土台：[851ゴチカクット](https://pm85122.onamae.jp/851Gkktt.html)（8:51:22 pm 作）を変形
+  - [利用規約](https://pm85122.onamae.jp/851fontTerm.html)：改造・再配布・商用利用は自由
+  - 漢字入りフォントの販売：作者への事前問い合わせが必要
+  - 代用の字形：塡→填、剝→剥、頰→頬
 
 ### 漢字版 (`kanji.html`)
 
