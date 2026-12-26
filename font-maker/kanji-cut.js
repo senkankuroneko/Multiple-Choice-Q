@@ -83,11 +83,11 @@ function refine(P, bars) {
   const gap = L => { const B = cut(1, L.map(qd)); return [cut(2, B, A), cut(2, A, B)]; }, cost = L => { const [x, y] = gap(L); return sum(x) + sum(y); };
   let L = bars.map(b => b.slice()), best = cost(L);
   // 欠けを含み、輪郭の内側にちょうど収まる縦横の線を足す
-  const fill = () => { for (let n = 0; n < 6; n++) { let top = null, tc = best - 60;
+  const fill = last => { for (let n = 0; n < 6; n++) { let top = null, tc = best - 60;
     slim(cut(2, A, cut(1, L.map(qd))), -1.5).filter(p => C.Clipper.Area(p)/1024 > 40).forEach(p => { const x = p.map(v => v.X/32), y = p.map(v => v.Y/32), c = [Math.min(...x)+1, Math.min(...y)+1, Math.max(...x)-1, Math.max(...y)-1], ok = r => Math.abs(sum(cut(2, [TI([[r[0], r[1]], [r[2], r[1]], [r[2], r[3]], [r[0], r[3]]])], A))) < 12 + (r[2]-r[0])*(r[3]-r[1])*.004; if (!ok(c)) return;
       [[0, 2, 1, 3], [1, 3, 0, 2]].forEach(od => { const r = c.slice(); od.forEach(e => { const k = e % 2, s = e < 2 ? -1 : 1; ks[k].filter(z => s*(z-r[e]) > 0).sort((a, b) => s*(a-b)).every(z => { const t = r.slice(); t[e] = z; if (!ok(t)) return false; r[e] = z; return true; }); });
         const rs = [r]; L.forEach(o => { if (o[0] === 2) return; const k = 1-o[0], t = (o[0] ? V0 : H0)*o[4]/2, u = r.slice(); u[k] = Math.min(o[1]-t, c[k]-1); u[k+2] = Math.max(o[1]+t, c[k+2]+1); if (u[k+2]-u[k] < t*2+36 && u[k] >= r[k]-1 && u[k+2] <= r[k+2]+1 && o[2] < r[1-k]+20 && o[3] > r[3-k]-20) rs.push(u); }); // 隣の線を欠けの分だけ広げた形も試す
-        rs.forEach(r => { const w = r[2]-r[0], h = r[3]-r[1]; [1, 0].forEach(d => { const t = d ? w : h, l = d ? h : w; if (l < 30 || t < (d ? 60 : 30) || t > (d ? 240 : 135) || l < t*.45) return; const b = fixed([d, d ? (r[0]+r[2])/2 : (r[1]+r[3])/2, r[d], r[d+2], t/(d ? V0 : H0)]), qb = [qd(b)], v = cost([...L, b]) - Math.min(l, 400)/20, par = L.filter(o => o[0] === d || o[0] === 2 && (Math.abs(o[4]-o[2]) > Math.abs(o[3]-o[1])) === !!d).map(o => [o[0], sum(cut(0, qb, [qd(o)])), (o[0] === 2 ? o[5] : o[4])*(d ? V0 : H0)*(b[3]-b[2])]); if (C.Clipper.Area(p)/1024 < 200 && (par.some(o => o[0] === 2 && o[1] > sum(qb)*.55) || par.filter(o => o[1] > o[2]*.7).length > 1)) return; /* 細くしたとき二重線になる */ if (r !== rs[0] && !L.some(o => o[0] === d && Math.abs(o[1]-b[1]) < 20 && o[2] < b[2]+20 && o[3] > b[3]-20)) return; if (Math.min(c[2]-c[0], c[3]-c[1]) < 6 && L.some(o => o[0] === d && Math.abs(o[1]-b[1]) < 16 && o[2] < b[2]+12 && o[3] > b[3]-12)) return; if (v < tc) { tc = v; top = b; } }); }); }); });
+        rs.forEach(r => { const w = r[2]-r[0], h = r[3]-r[1]; [1, 0].forEach(d => { const t = d ? w : h, l = d ? h : w; if (l < 30 || t < (d ? 60 : 30) || t > (d ? 240 : 135) || l < t*.45) return; const b = fixed([d, d ? (r[0]+r[2])/2 : (r[1]+r[3])/2, r[d], r[d+2], t/(d ? V0 : H0)]), qb = [qd(b)], v = cost([...L, b]) - Math.min(l, 400)/20, par = L.filter(o => o[0] === d || o[0] === 2 && (Math.abs(o[4]-o[2]) > Math.abs(o[3]-o[1])) === !!d).map(o => [o[0], sum(cut(0, qb, [qd(o)])), (o[0] === 2 ? o[5] : o[4])*(d ? V0 : H0)*(b[3]-b[2])]); if ((!last || C.Clipper.Area(p)/1024 < 200 || sum(slim([p], -1.5)) < 60) && (par.some(o => o[0] === 2 && o[1] > sum(qb)*.55) || par.filter(o => o[1] > o[2]*.7).length > 1)) return; /* 細くしたとき二重線になる */ if (r !== rs[0] && !L.some(o => o[0] === d && Math.abs(o[1]-b[1]) < 20 && o[2] < b[2]+20 && o[3] > b[3]-20)) return; if (Math.min(c[2]-c[0], c[3]-c[1]) < 6 && L.some(o => o[0] === d && Math.abs(o[1]-b[1]) < 16 && o[2] < b[2]+12 && o[3] > b[3]-12)) return; if (v < tc) { tc = v; top = b; } }); }); }); });
     if (!top) return; L.push(top); best = cost(L); } };
   // 片側だけ傾きが消えた点：傾いた短い線に置き換え、重なる縦線は点の根元まで縮める
   const spanY = t => { const xs = []; A.forEach(c => c.forEach((a, i) => { const b = c[(i+1) % c.length]; if ((a.Y <= t*32) !== (b.Y <= t*32)) xs.push((a.X + (t*32-a.Y)/(b.Y-a.Y)*(b.X-a.X))/32); })); xs.sort((a, b) => a-b); return xs.reduce((o, x, i) => { if (i % 2) o.push([xs[i-1], x]); return o; }, []); };
@@ -107,8 +107,8 @@ function refine(P, bars) {
         [[1, u], [3, u], [1, o], [3, o], [0, o]].forEach(([e, v]) => [1, -1].forEach(s => { const b = L[i].slice(); (e ? [e] : [1, 3]).forEach(j => { b[j] += v[0]*s; b[j+1] += v[1]*s; }); if (go(b)) hit = true; }));
         [1, -1].forEach(s => { const b = L[i].slice(); b[5] += s*st/150; if (go(b)) hit = true; [1, -1].forEach(t => { const c = b.slice(); [1, 3].forEach(j => { c[j] += o[0]*t/2; c[j+1] += o[1]*t/2; }); if (go(c)) hit = true; }); }); } });
     if (was - best < 20) break; } };
-  dots(); fill(); tune(8, 12); dots(); fill();
-  dots();
+  dots(); fill(); tune(8, 12); dots(); fill(); tune(8, 12);
+  dots(); fill(true);
   // 差が残る字：近くの線を1本ずつ外して合わせ直し、良くなれば採用
   const rest = () => gap(L).flatMap(r => slim(r, -1.2)).filter(p => Math.abs(C.Clipper.Area(p))/1024 > 45).map(p => { const x = p.map(v => v.X/32), y = p.map(v => v.Y/32); return [Math.min(...x)-6, Math.min(...y)-6, Math.max(...x)+6, Math.max(...y)+6]; });
   if (rest().length) { tune(1.5, 6); for (const s of rest().slice(0, 4)) for (let i = L.length-1; i >= 0; i--) { const p = quad(L[i]); if (Math.min(...p.map(v => v[0])) > s[2] || Math.max(...p.map(v => v[0])) < s[0] || Math.min(...p.map(v => v[1])) > s[3] || Math.max(...p.map(v => v[1])) < s[1]) continue; const L0 = L, b0 = best; L = L.filter((_, k) => k !== i); best = cost(L); if (best > b0 + 9000) { L = L0; best = b0; continue; } tune(1.5, 6); fill(); if (best > b0 - 25) { L = L0; best = b0; } } }
@@ -121,7 +121,7 @@ function refine(P, bars) {
 const TOUCH = {
   舞: [[null, [1, 802, 470, 908, .83]]], 審: [[null, [1, 485, 400, 764, 1.01]]], 籾: [[[2, 132, 153, 224, 495, .95], [2, 129, 153, 235, 553, .91]]],
   祈: [[[2, 128, 274, 352, 833, .92], [2, 128, 274, 354, 838, .92]]], 狼: [[[2, 237, 580, 183, 950, .89], [2, 234, 600, 183, 950, .89]]],
-  狩: [[[2, 264, 547, 208, 950, .9], [2, 258, 590, 208, 950, .9]]], 袴: [[[2, 203, 505, 243, 637, .93], null]],
+  狩: [[[2, 264, 547, 208, 950, .9], [2, 258, 590, 208, 950, .9]]],
 };
 const touch = (ch, L) => { (TOUCH[ch] || []).forEach(([a, b]) => { const i = a ? L.findIndex(q => q.join() === a.join()) : L.length; if (i < 0) return console.error('補正の対象なし', ch); L.splice(i, a ? 1 : 0, ...(b ? [b] : [])); }); return L; };
 const load = () => require(path.resolve(OT)).loadSync(FONT);
