@@ -8,6 +8,8 @@
 - 使い方：`font-maker/index.html` を Web サーバー経由で開き、自作フォント（.ttf / .otf）を読み込み
 - `kaku.js`：分解と組み立て
 - `kaku-app.js`：画面、案づくり、書き出し
+- `kaku-kanji.json`：縦線・横線に組み直した漢字の骨組み（KanjiVG 由来、CC BY-SA 3.0）
+- `kanji-gen.js`：上記データの作成、手で設計した漢字の定義
 - `kaku-base.json`：最初から表示する骨組み（任意、git の対象外）
 
 ### 漢字版 (`kanji.html`)

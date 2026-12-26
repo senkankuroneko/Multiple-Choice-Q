@@ -40,7 +40,7 @@ function analyze(cs, V, H) {
 const warp = (u, g) => u <= 0 || u >= 1 || !g ? u : Math.pow(u, Math.pow(2, -g));
 function place(bars, B, P, wide = P.w) { // 骨組み → 長方形
   const L = B.box[0], D = B.box[1], W = B.box[2]-L, T = B.box[3]-D, nw = wide, nh = P.ht, ox = 0, oy = (B.box[1] + B.box[3])/2 - nh/2;
-  const old = bars.map(b => b[4] * (b[0] ? B.v : B.h)), th = bars.map(b => { const o = b[4] * (b[0] ? B.v : B.h); return b[4] * (b[0] ? P.v : P.h) || o; });
+  const old = bars.map(b => b[4] * (b[0] ? B.v : B.h)), th = bars.map(b => { const o = b[4] * (b[0] ? B.v : B.h); const t = b[4] * (b[0] ? P.v : P.h) || o; return P.cap ? Math.min(t, o * (1.2 + Math.max(0, b[4]-.5))) : t; }); // cap：漢字のつぶれ防止
   const cen = i => { const b = bars[i]; if (b[0]) { const u = (b[1]-L-old[i]/2) / Math.max(1, W-old[i]); return ox + th[i]/2 + u*(nw-th[i]); } const u = (b[1]-D-old[i]/2) / Math.max(1, T-old[i]); return oy + th[i]/2 + warp(u, P.grav)*(nh-th[i]); };
   // 平行な線どうしのすき間を守る
   for (let k = 0; k < 6; k++) { let hit = false; const c = bars.map((_, i) => cen(i));
@@ -100,10 +100,14 @@ const lines = P => P.map(un).map(p => ({ p: p[0], s: p.slice(1).map(v => [v]) })
 
 function build(bars, B, P, opt = {}) {
   if (!bars || !bars.length) return { c: [], adv: Math.round(P.w * 10/9) + P.track, dx: 0 };
+  if (opt.fit) P = { ...P, cap: 1 };
   const R = place(bars, B, P); let ink;
   if (P.fx === 'stencil') { const vs = R.filter(r => r[4]), g = P.fa * .5; ink = clip(OR, clip(OR, vs.map(rc)).concat(clip(SUB, clip(OR, R.filter(r => !r[4]).map(rc)), vs.map(r => rc([r[0]-g, r[1]-.01, r[2]+g, r[3]+.01]))))); }
   else ink = clip(OR, R.map(rc));
-  const V = P.v, H = P.h; let c = ink.map(un).map(tidy).filter(p => p.length > 2).map(p => style(p, P, V, H)).filter(p => p.s.length);
+  const mid = (k, z) => { const t = R.filter(r => r[4] === k).map(r => r[5]).sort((a, b) => a-b); return t.length ? t[t.length >> 1] : z; };
+  // 漢字は線が細いので、角や加工の大きさも合わせて小さくする
+  const V = opt.fit ? mid(1, P.v) : P.v, H = opt.fit ? mid(0, P.h) : P.h; if (opt.fit) { const q = Math.min(1, Math.max(V/P.v, H/P.h) * 1.1); P = { ...P, cr: P.cr*q, fil: P.fil*q }; if ('outline inline stencil shadow'.includes(P.fx)) P = { ...P, fa: P.fa*q, fb: P.fb*q }; }
+  let c = ink.map(un).map(tidy).filter(p => p.length > 2).map(p => style(p, P, V, H)).filter(p => p.s.length);
   let x0 = 1e9, x1 = -1e9; c.forEach(k => flat(k).forEach(v => { x0 = Math.min(x0, v[0]); x1 = Math.max(x1, v[0]); }));
   if (P.fx !== 'none' && P.fx !== 'stencil') {
     let S = clip(OR, c.map(k => { const p = flat(k).map(v => ({ X: Math.round(v[0]*Q), Y: Math.round(v[1]*Q) })); return p; })); const sharp = P.cs !== 'round' && P.ts !== 'round';

@@ -14,10 +14,14 @@ const GROUPS = [
 const KEYS = Object.fromEntries(GROUPS.map(g => [g[0], g[2].map(k => k[0])]));
 const show = (k, v) => k === 'tr' ? Math.round(v*100) + '%' : k === 'grav' ? (v > 0 ? '+' : '') + Math.round(v*100) : k === 'slant' ? v + '°' : v;
 
+const KSET = { none: ['入れない', ''], edu: ['教育漢字まで', Charsets.edu], joyo: ['常用漢字まで', Charsets.joyo], l1: ['第一水準まで', Charsets.l1] };
+const kanjiFor = k => { let o = ''; if (k !== 'none') for (const q of ['edu', 'joyo', 'l1']) { o += KSET[q][1]; if (q === k) break; } return [...o]; };
+const KINDS = { kana: 'かな・英数字', edu: '教育漢字', joyo: 'ほかの常用漢字', l1: '第一水準のほか', mine: '直した字' }, PER = 180;
+
 // ---- 状態 ----
-let B = null, S = null, cache = new Map(), ideas = [], back = [], tool = 'sel', sel = -1, hist = {}, drag = null, builtin = false;
+let KJ = null, B = null, S = null, cache = new Map(), ideas = [], back = [], tool = 'sel', sel = -1, hist = {}, drag = null, builtin = false;
 const orig = () => ({ ...K.DEF, v: B.v, h: B.h, w: B.box[2]-B.box[0], ht: B.box[3]-B.box[1] });
-const fresh = () => ({ v: 3, base: null, edits: {}, D: null, shelf: [], n: 1, text: 'カクカクしたもじを\nたくさんつくる ABC', vert: false, ps: innerWidth < 600 ? 42 : 96, lock: {}, mode: 'wild', cur: 'あ' });
+const fresh = () => ({ v: 3, base: null, edits: {}, D: null, shelf: [], n: 1, text: 'カクカクの漢字を\nたくさん量産 ABC', vert: false, ps: innerWidth < 600 ? 42 : 96, lock: {}, mode: 'wild', kset: 'joyo', kind: 'kana', page: 0, cur: 'あ' });
 const idb = new Promise((ok, ng) => { try { const r = indexedDB.open('font-maker', 1); r.onupgradeneeded = () => r.result.createObjectStore('p'); r.onsuccess = () => ok(r.result); r.onerror = ng; } catch (e) { ng(e); } }); idb.catch(() => {});
 const rd = () => idb.then(d => new Promise((ok, ng) => { const r = d.transaction('p').objectStore('p').get('kaku'); r.onsuccess = () => ok(r.result); r.onerror = ng; }));
 const wr = v => idb.then(d => new Promise((ok, ng) => { const t = d.transaction('p', 'readwrite'); t.objectStore('p').put(v, 'kaku'); t.oncomplete = ok; t.onerror = t.onabort = ng; }));
@@ -25,14 +29,16 @@ let sT, warned; const save = () => { clearTimeout(sT); sT = setTimeout(() => wr(
 
 // ---- 字の線 ----
 const extra = c => { const [L, D, R, T] = B.box, w = R-L, h = T-D, X = u => L+w*u, Y = u => D+h*u, v = B.v/2, k = B.h/2; return { '「': [[1, X(.68), Y(.33), T, 1], [0, T-k, X(.68)-v, R, 1]], '」': [[1, X(.32), D, Y(.67), 1], [0, D+k, L, X(.32)+v, 1]], '・': [[1, X(.5), Y(.5)-v, Y(.5)+v, 1]], '…': [.12, .5, .88].map(u => [1, X(u), Y(.5)-v*.7, Y(.5)+v*.7, .7]) }[c]; };
-const own = c => S.edits[c] || B.g[c];
+const kj = c => { const b = KJ?.[c]; if (!b) return null; const [L, D, R, T] = B.box, x = v => L + (v-40)/900*(R-L), y = v => D + (v-50)/900*(T-D); return b.map(([d, m, a, z, w]) => d ? [1, x(m), y(a), y(z), w] : [0, y(m), x(a), x(z), w]); };
+const own = c => S.edits[c] || B.g[c] || kj(c);
+const isK = c => !!KJ?.[c] && !B.g[c], bopt = (c, v) => ({ mono: v, fit: isK(c) });
 function bars(c) { if (own(c)) return own(c); const x = extra(c); if (x) return x; for (const d of [c.normalize('NFKC'), c.toUpperCase(), c.normalize('NFKC').toUpperCase(), { '－': '-', '’': "'", '”': '"', '“': '"' }[c]]) if (d && d !== c && [...d].length === 1 && own(d)) return own(d); return null; }
 const ROT = 'ー－―（）「」()…＝：；', MOV = '、。，．', SML = 'ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ';
 function vbars(c) { const b = bars(c); if (!b) return b; const [L, D, R, T] = B.box, cx = (L+R)/2, cy = (D+T)/2; if (ROT.includes(c)) return b.map(([d, m, a, z, w]) => d ? [0, cy-(m-cx), cx+(a-cy), cx+(z-cy), w] : [1, cx+(m-cy), cy-(z-cx), cy-(a-cx), w]); if (MOV.includes(c)) { const dx = (R-L)*.3, dy = (T-D)*.72; return b.map(([d, m, a, z, w]) => d ? [1, m+dx, a+dy, z+dy, w] : [0, m+dy, a+dx, z+dx, w]); } if (SML.includes(c)) { const dy = (T-D)*.14; return b.map(([d, m, a, z, w]) => d ? [1, m, a+dy, z+dy, w] : [0, m+dy, a, z, w]); } return b; }
-function glyph(c, D = S.D, v = false) { const hot = D === S.D, k = c + (v ? '|' : ''); if (hot && cache.has(k)) return cache.get(k); const g = K.build(v ? vbars(c) : bars(c), B, D, { mono: v }); if (hot) cache.set(k, g); return g; }
-const allChars = () => [...new Set([...Object.keys(B.g), ...Object.keys(S.edits), ...'「」・…'])].sort((a, b) => a.codePointAt(0) - b.codePointAt(0));
+function glyph(c, D = S.D, v = false) { const hot = D === S.D, k = c + (v ? '|' : ''); if (hot && cache.has(k)) return cache.get(k); const g = K.build(v ? vbars(c) : bars(c), B, D, bopt(c, v)); if (hot) cache.set(k, g); return g; }
+const allChars = () => [...new Set([...Object.keys(B.g), ...Object.keys(S.edits).filter(c => !isK(c)), ...'「」・…'])].sort((a, b) => a.codePointAt(0) - b.codePointAt(0));
 const space = c => c === ' ' ? .5 : c === '　' ? 1 : 0;
-function strip(t, D) { let x = 0, d = ''; for (const c of t) { if (space(c)) { x += D.w * space(c); continue; } if (!bars(c)) continue; const g = K.build(bars(c), B, D); d += `<path transform="translate(${x})" d="${K.svg(g.c)}"/>`; x += g.adv; } return `<svg viewBox="0 0 ${Math.max(1, x)} 1000" aria-hidden="true">${d}</svg>`; }
+function strip(t, D) { let x = 0, d = ''; for (const c of t) { if (space(c)) { x += D.w * space(c); continue; } if (!bars(c)) continue; const g = K.build(bars(c), B, D, bopt(c)); d += `<path transform="translate(${x})" d="${K.svg(g.c)}"/>`; x += g.adv; } return `<svg viewBox="0 0 ${Math.max(1, x)} 1000" aria-hidden="true">${d}</svg>`; }
 
 // ---- 表示 ----
 function drawProof() {
@@ -43,13 +49,19 @@ function drawProof() {
 function drawSets() {
   $('sets').innerHTML = GROUPS.map(([g, n, ks]) => `<div class="grp"><h3>${n}</h3>` + ks.map(([k, l, a, b, s]) => typeof a === 'object' ? `<div class="seg" role="group" aria-label="${n}">` + Object.entries(a).map(([v, t]) => `<button data-k="${k}" data-v="${v}" aria-pressed="${S.D[k] === v}">${t}</button>`).join('') + '</div>' : a === 'chk' ? `<label class="chk"><input type="checkbox" id="p-${k}" data-k="${k}" ${S.D[k] ? 'checked' : ''}> ${l}</label>` : `<label for="p-${k}">${l}<output id="o-${k}">${show(k, S.D[k])}</output><input type="range" id="p-${k}" data-k="${k}" min="${a}" max="${b}" step="${s}" value="${S.D[k]}"></label>`).join('') + '</div>').join('');
 }
-const word = () => { const t = [...S.text.replace(/\s/g, '')].filter(c => bars(c)); return (t.length >= 4 ? t.slice(0, 5) : [...'かくカク']).join(''); };
+const word = () => { const t = [...new Set(S.text.replace(/\s/g, ''))].filter(c => bars(c)), k = t.filter(isK).slice(0, 3), n = t.filter(c => !isK(c)).slice(0, 5-k.length), w = t.filter(c => k.includes(c) || n.includes(c)); return (w.length >= 4 ? w : [...'かくカク']).join(''); };
 function drawIdeas() { const w = word(); $('ideas').innerHTML = ideas.map((D, i) => `<div class="card"><button class="pic" data-i="${i}" aria-label="案${i+1}を使う">${strip(w, D)}</button><div class="foot"><span>${label(D)}</span><button data-k="${i}">棚へ</button></div></div>`).join(''); }
 const label = D => [D.cs !== 'square' && D.cr ? { round: '丸角', cut: '斜め角', step: '階段角', scoop: 'えぐり角' }[D.cs] : '直角', D.v < 85 ? '細' : D.v > 235 ? '極太' : '', D.w < 720 ? '縦長' : D.w > 1080 ? '横長' : '', D.fx !== 'none' ? GROUPS[4][2][0][2][D.fx] : '', D.slant ? '傾き' : ''].filter(Boolean).join('・');
 function drawShelf() { const w = word(); $('shelf').innerHTML = S.shelf.length ? S.shelf.map((s, i) => `<div class="card"><button class="pic" data-i="${i}" aria-label="${esc(s.name)}を使う">${strip(w, s.D)}</button><div class="foot"><input id="sn-${s.id}" data-n="${i}" value="${esc(s.name)}" maxlength="30" aria-label="フォント名"><button data-e="${i}">OTF</button><button data-x="${i}" aria-label="棚から消す">消す</button></div></div>`).join('') : '<p>棚は空。気に入った案の「棚へ」で追加</p>'; $('zip').disabled = !S.shelf.length; }
-function drawGrid() { $('grid').innerHTML = allChars().map(tile).join(''); }
+function drawGrid() {
+  $('kinds').innerHTML = Object.entries(KINDS).map(([k, n]) => `<button data-k="${k}" aria-pressed="${S.kind === k}">${n}</button>`).join('');
+  const L = S.kind === 'kana' ? allChars() : S.kind === 'mine' ? Object.keys(S.edits) : [...KSET[S.kind][1]].filter(c => bars(c)), n = S.kind === 'kana' ? 1 : Math.max(1, Math.ceil(L.length/PER)); S.page = Math.max(0, Math.min(S.page, n-1));
+  $('grid').innerHTML = (n > 1 ? L.slice(S.page*PER, (S.page+1)*PER) : L).map(tile).join('');
+  $('pager').innerHTML = !L.length ? (S.kind === 'mine' ? '直した字 なし' : '漢字データ 読み込み中…') : (n > 1 ? `<button data-d="-1" ${S.page ? '' : 'disabled'}>前へ</button><span>${S.page+1} / ${n}ページ</span><button data-d="1" ${S.page < n-1 ? '' : 'disabled'}>次へ</button>` : '') + `<span>${L.length}字</span>`;
+}
+const lic = () => { $('lic').innerHTML = S.kset === 'none' ? '' : '漢字の骨格：<a href="https://kanjivg.tagaini.net/">KanjiVG</a>（© Ulrich Apel、<a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA 3.0</a>）を加工。漢字入りフォントの配布・販売時：KanjiVGの名前の表示と同じライセンスの付与が必要'; };
 const tile = c => { const g = glyph(c), w = Math.max(1000, g.adv); return `<button data-c="${esc(c)}" aria-label="${esc(c)}" class="${S.edits[c] ? 'e' : ''} ${c === S.cur ? 'on' : ''}"><svg viewBox="${(g.adv-w)/2} 0 ${w} 1000"><path d="${K.svg(g.c)}"/></svg></button>`; };
-function drawAll() { $('text').value = S.text; $('text').rows = Math.min(4, S.text.split('\n').length); $('vert').checked = S.vert; $('ps').value = S.ps; $('mode').value = S.mode; $('locks').innerHTML = '<span>固定</span>' + GROUPS.map(g => `<label class="chk"><input type="checkbox" id="l-${g[0]}" data-l="${g[0]}" ${S.lock[g[0]] ? 'checked' : ''}> ${g[1]}</label>`).join(''); drawProof(); drawSets(); if (!ideas.length) ideas = make12(); drawIdeas(); drawShelf(); drawEditor(); drawGrid(); }
+function drawAll() { $('text').value = S.text; $('text').rows = Math.min(4, S.text.split('\n').length); $('vert').checked = S.vert; $('ps').value = S.ps; $('mode').value = S.mode; $('kset').innerHTML = Object.entries(KSET).map(([k, q]) => `<option value="${k}">${q[0]}</option>`).join(''); $('kset').value = S.kset; lic(); $('locks').innerHTML = '<span>固定</span>' + GROUPS.map(g => `<label class="chk"><input type="checkbox" id="l-${g[0]}" data-l="${g[0]}" ${S.lock[g[0]] ? 'checked' : ''}> ${g[1]}</label>`).join(''); drawProof(); drawSets(); if (!ideas.length) ideas = make12(); drawIdeas(); drawShelf(); drawEditor(); drawGrid(); }
 let gT; const restyle = () => { cache.clear(); drawProof(); clearTimeout(gT); gT = setTimeout(() => { drawGrid(); drawEditor(); }, 180); save(); };
 function use(D) { back.push(clone(S.D)); if (back.length > 60) back.shift(); S.D = { ...orig(), ...clone(D) }; drawSets(); restyle(); }
 
@@ -58,12 +70,12 @@ const R = Math.random, rnd = (a, b, s = 5) => Math.round((a + R()*(b-a)) / s) * 
 const GEN = {
   weight: () => ({ std: () => ({ v: rnd(150, 220), h: rnd(75, 120) }), thin: () => { const t = rnd(30, 75); return { v: t, h: t }; }, even: () => { const t = rnd(95, 155); return { v: t, h: t }; }, fat: () => ({ v: rnd(240, 320), h: rnd(60, 180) }), slab: () => ({ v: rnd(50, 110), h: rnd(140, 220) }), hair: () => ({ v: rnd(200, 290), h: rnd(20, 45) }) })[pick({ std: 3, thin: 2, even: 3, fat: 2, slab: 1.6, hair: 1.2 })](),
   corner: D => { const cs = pick({ square: 3, round: 4, cut: 2.6, step: 1.1, scoop: .9 }), m = Math.max(D.v, D.h); return { cs, cr: cs === 'square' ? 0 : cs === 'round' ? rnd(Math.max(60, m*.6), Math.max(200, Math.min(400, m*2.4))) : rnd(50, Math.max(110, Math.min(240, m*1.2))), fil: cs === 'round' && R() < .25 ? rnd(20, 60) : 0 }; },
-  end: D => { const ts = D.cs === 'round' ? pick({ square: 2, round: 4, slash: .7 }) : D.cs === 'cut' ? pick({ square: 3, cut: 2, slash: 2 }) : D.cs === 'step' ? pick({ square: 2, step: 1 }) : pick({ square: 5, slash: 2, round: .8, cut: .8 }); return { ts, tr: ts === 'round' ? .5 : rnd(.25, .8, .05) }; },
+  end: D => { const ts = D.cs === 'round' ? pick({ square: 2, round: 4, slash: .7 }) : D.cs === 'cut' ? pick({ square: 3, cut: 2, slash: 2 }) : D.cs === 'step' ? pick({ square: 2, step: 1 }) : D.cs === 'scoop' ? 'square' : pick({ square: 5, slash: 2, round: .8, cut: .8 }); return { ts, tr: ts === 'round' ? .5 : rnd(.25, .8, .05) }; },
   frame: () => ({ w: +pick({ [rnd(860, 960, 20)]: 5, [rnd(520, 740, 20)]: 2.4, [rnd(1080, 1400, 20)]: 2.4 }), ht: R() < .8 ? 900 : rnd(640, 820, 20), grav: R() < .6 ? 0 : rnd(-.8, .8, .05), slant: R() < .84 ? 0 : rnd(6, 16, 1) }),
   fx: D => { const fx = pick({ none: 8, outline: 1, inline: 1, stencil: .7, stripe: .8, dot: .6, pixel: .5, shadow: .9 }), t = Math.min(D.v, D.h); return { fx, ...{ none: {}, outline: { fa: rnd(24, 55, 1) }, inline: { fa: rnd(35, 60, 1), fb: rnd(25, 45, 1) }, stencil: { fa: rnd(30, 60, 1) }, stripe: { fa: rnd(28, 60, 1), fb: rnd(12, 26, 1) }, dot: { fa: rnd(44, 72, 1), fb: rnd(5, 30, 1) }, pixel: { fa: rnd(44, 80, 1), fb: rnd(8, 30, 1) }, shadow: { fa: rnd(40, 90, 1), fb: rnd(24, 60, 1) } }[fx] }; }
 };
 function fit(D) { // 加工に合う太さへ寄せる（太さ固定中は変更なし）
-  if (S.lock.weight) return D; if (D.fx === 'outline' || D.fx === 'stripe') { D.v = Math.max(D.v, 170); D.h = Math.max(D.h, 130); } if (D.fx === 'inline') { D.v = Math.max(D.v, 200); D.h = Math.max(D.h, 150); } if (D.fx === 'dot' || D.fx === 'pixel') { D.v = Math.max(D.v, D.fa*2); D.h = Math.max(D.h, D.fa*1.6); D.cs = S.lock.corner ? D.cs : 'square'; } if (D.fx === 'shadow') { D.v = Math.min(D.v, 160); D.h = Math.min(D.h, 105); } if (D.fx === 'stencil') { D.v = Math.max(D.v, 120); D.h = Math.max(D.h, 80); } D.v = Math.round(D.v/5)*5; D.h = Math.round(D.h/5)*5; if (D.w < 760) D.v = Math.min(D.v, Math.round(D.w*.26/5)*5); return D;
+  if (S.lock.weight) return D; if (D.fx === 'outline' || D.fx === 'stripe') { D.v = Math.max(D.v, 170); D.h = Math.max(D.h, 130); } if (D.fx === 'inline') { D.v = Math.max(D.v, 200); D.h = Math.max(D.h, 150); } if (D.fx === 'dot' || D.fx === 'pixel') { D.v = Math.max(D.v, D.fa*2); D.h = Math.max(D.h, D.fa*1.6); D.cs = S.lock.corner ? D.cs : 'square'; } if (D.fx === 'shadow') { D.v = Math.min(D.v, 160); D.h = Math.min(D.h, 105); } if (D.fx === 'stencil') { D.v = Math.max(D.v, 120); D.h = Math.max(D.h, 80); } D.v = Math.round(D.v/5)*5; D.h = Math.round(D.h/5)*5; if (D.w < 760 && !S.lock.corner) D.cr = Math.round(D.cr * D.w / 900 / 5) * 5; if (D.w < 760) D.v = Math.min(D.v, Math.round(D.w*.26/5)*5); return D;
 }
 function idea() {
   const D = clone(S.D), near = S.mode === 'near';
@@ -75,6 +87,8 @@ const shelve = D => { const id = S.n++; S.shelf.push({ id, name: 'カクカク' 
 
 $('more').onclick = () => { ideas = make12(); drawIdeas(); };
 $('mode').onchange = () => { S.mode = $('mode').value; ideas = make12(); drawIdeas(); save(); };
+$('kset').onchange = () => { S.kset = $('kset').value; lic(); save(); };
+$('kinds').onclick = ev => { const k = ev.target.dataset.k; if (k) { S.kind = k; S.page = 0; drawGrid(); save(); } }; $('pager').onclick = ev => { const d = +ev.target.dataset.d; if (d) { S.page += d; drawGrid(); save(); } };
 $('locks').onchange = ev => { S.lock[ev.target.dataset.l] = ev.target.checked; save(); };
 $('ideas').onclick = ev => { const b = ev.target.closest('button'); if (!b) return; if (b.dataset.k) { shelve(ideas[b.dataset.k]); b.textContent = '追加済み'; b.disabled = true; } else { use(ideas[b.dataset.i]); $('proofBand').scrollIntoView({ block: 'start' }); } };
 $('keep').onclick = () => { shelve(S.D); const b = $('keep'); b.textContent = '棚に追加済み'; setTimeout(() => { b.textContent = 'この形を棚に入れる'; }, 1500); };
@@ -140,17 +154,18 @@ async function give(filename, data) {
 }
 const safe = s => s.replace(/[\\/:*?"<>|\x00-\x1f]/g, '').trim() || 'font';
 function path(c) { const p = new opentype.Path(), r = v => v.map(Math.round); for (const k of c) { p.moveTo(...r(k.p)); k.s.forEach(s => s.length > 1 ? p.curveTo(...r(s[0]), ...r(s[1]), ...r(s[2])) : p.lineTo(...r(s[0]))); p.close(); } return p; }
-const outChars = () => { const a = new Set(allChars()); for (let i = 0x21; i < 0x7f; i++) { const c = String.fromCharCode(i), w = String.fromCharCode(i + 0xfee0); if (bars(c)) a.add(c); if (bars(w)) a.add(w); } return [...a].filter(c => bars(c)?.length).sort((x, y) => x.codePointAt(0) - y.codePointAt(0)); };
+const outChars = () => { const a = new Set(allChars()); for (let i = 0x21; i < 0x7f; i++) { const c = String.fromCharCode(i), w = String.fromCharCode(i + 0xfee0); if (bars(c)) a.add(c); if (bars(w)) a.add(w); } kanjiFor(S.kset).forEach(c => a.add(c)); Object.keys(S.edits).forEach(c => a.add(c)); return [...a].filter(c => bars(c)?.length).sort((x, y) => x.codePointAt(0) - y.codePointAt(0)); };
 async function makeFont(it, tick) {
   const D = it.D, G = opentype.Glyph, E = () => new opentype.Path(), adv = Math.round(D.w * 10/9 + D.track), box = path(K.build([[0, 97, 40, 940, 1], [0, 902, 40, 940, 1], [1, 88, 50, 950, .5], [1, 892, 50, 950, .5]], { v: 190, h: 95, box: [40, 50, 940, 950] }, { ...K.DEF, w: D.w }).c);
   const gl = [new G({ name: '.notdef', advanceWidth: adv, path: box }), new G({ name: 'space', unicode: 32, advanceWidth: Math.round(adv/2), path: E() }), new G({ name: 'uni3000', unicode: 0x3000, advanceWidth: adv, path: E() })]; gl[0].unicodes = [];
+  if (S.kset !== 'none' && !await kjReady) throw Error('漢字データの読み込み不可。ページの再読み込みが必要');
   const cs = outChars(), sub = []; let t = performance.now();
-  for (let i = 0; i < cs.length; i++) { const c = cs[i], u = c.codePointAt(0), g = K.build(bars(c), B, D); gl.push(new G({ name: 'uni' + u.toString(16).toUpperCase().padStart(4, '0'), unicode: u, advanceWidth: g.adv, path: path(g.c) })); if ((ROT.replace('()', '') + MOV + SML).includes(c)) sub.push([gl.length-1, c]); if (performance.now() - t > 40) { tick(i / cs.length); await new Promise(r => setTimeout(r)); t = performance.now(); } }
+  for (let i = 0; i < cs.length; i++) { const c = cs[i], u = c.codePointAt(0), g = K.build(bars(c), B, D, bopt(c)); gl.push(new G({ name: 'uni' + u.toString(16).toUpperCase().padStart(4, '0'), unicode: u, advanceWidth: g.adv, path: path(g.c) })); if ((ROT.replace('()', '') + MOV + SML).includes(c)) sub.push([gl.length-1, c]); if (performance.now() - t > 40) { tick(i / cs.length); await new Promise(r => setTimeout(r)); t = performance.now(); } }
   const pairs = sub.map(([i, c]) => { const g = K.build(vbars(c), B, D, { mono: true }), q = new G({ name: gl[i].name + '.vert', advanceWidth: g.adv, path: path(g.c) }); q.unicodes = []; gl.push(q); return { sub: i, by: gl.length-1 }; });
   const name = it.name.trim() || 'カクカク', asc = /^[\x20-\x7e]+$/.test(name) ? name : 'Kakukaku ' + String(it.id).padStart(3, '0'), wt = D.v < 60 ? 200 : D.v < 100 ? 300 : D.v < 200 ? 400 : D.v < 250 ? 700 : 900;
-  const f = new opentype.Font({ familyName: asc, styleName: 'Regular', unitsPerEm: 1000, ascender: 1000, descender: -1, glyphs: gl, version: 'Version 1.000' });
+  const f = new opentype.Font({ familyName: asc, styleName: 'Regular', unitsPerEm: 1000, ascender: 1000, descender: -1, glyphs: gl, version: 'Version 1.000', ...(cs.some(isK) ? { copyright: 'Kanji skeletons derived from KanjiVG (c) Ulrich Apel, CC BY-SA 3.0', license: 'Creative Commons Attribution-Share Alike 3.0', licenseURL: 'https://creativecommons.org/licenses/by-sa/3.0/' } : {}) });
   f.descender = 0; f.names.fontFamily.ja = name; f.names.fullName = { en: asc, ja: name }; f.names.postScriptName = { en: asc.replace(/[^A-Za-z0-9]/g, '') + '-Regular' };
-  Object.assign(f.tables.os2 ||= {}, { usWeightClass: wt, ulCodePageRange1: 1 | 1 << 17 }); for (const s of ['DFLT', 'kana']) pairs.forEach(q => f.substitution.addSingle('vert', q, s));
+  Object.assign(f.tables.os2 ||= {}, { usWeightClass: wt, ulCodePageRange1: 1 | 1 << 17 }); for (const s of ['DFLT', 'hani', 'kana']) pairs.forEach(q => f.substitution.addSingle('vert', q, s)); tick(1); await new Promise(r => setTimeout(r));
   return { buf: f.toArrayBuffer(), n: cs.length };
 }
 const bar = r => { $('prog').hidden = r === null; if (r !== null) $('prog').firstChild.style.width = r*100 + '%'; };
@@ -175,8 +190,9 @@ const okBars = b => Array.isArray(b) && b.every(q => Array.isArray(q) && q.lengt
 const okG = g => g && typeof g === 'object' && Object.entries(g).every(([c, b]) => [...c].length === 1 && okBars(b));
 const okBase = b => b && b.v > 0 && b.h > 0 && Array.isArray(b.box) && b.box.length === 4 && b.box.every(Number.isFinite) && okG(b.g);
 function cleanD(d) { const o = orig(); for (const [, , ks] of GROUPS) for (const [k, , a] of ks) if (d && (typeof a === 'object' ? Object.hasOwn(a, d[k]) : Number.isFinite(d[k]))) o[k] = d[k]; return o; }
-function accept(q) { if (!q || q.v !== 3 || !okG(q.edits || {}) || (q.base && !okBase(q.base))) return false; const f = fresh(); if (q.base) B = f.base = q.base; if (!B) return false; f.edits = q.edits || {}; for (const k of ['text', 'cur', 'mode']) if (typeof q[k] === 'string') f[k] = q[k]; f.cur = [...f.cur][0] || 'あ'; f.vert = !!q.vert; if (Number.isFinite(q.ps)) f.ps = q.ps; GROUPS.forEach(g => { f.lock[g[0]] = !!q.lock?.[g[0]]; }); f.D = cleanD(q.D); f.shelf = (Array.isArray(q.shelf) ? q.shelf : []).map((s, i) => ({ id: Number.isInteger(s.id) ? s.id : i+1, name: String(s.name || '').slice(0, 30), D: cleanD(s.D) })); f.n = Math.max(1, ...f.shelf.map(s => s.id+1), Number.isInteger(q.n) ? q.n : 1); S = f; return true; }
+function accept(q) { if (!q || q.v !== 3 || !okG(q.edits || {}) || (q.base && !okBase(q.base))) return false; const f = fresh(); if (q.base) B = f.base = q.base; if (!B) return false; f.edits = q.edits || {}; for (const k of ['text', 'cur', 'mode']) if (typeof q[k] === 'string') f[k] = q[k]; f.cur = [...f.cur][0] || 'あ'; f.vert = !!q.vert; if (Object.hasOwn(KSET, q.kset)) f.kset = q.kset; if (Object.hasOwn(KINDS, q.kind)) f.kind = q.kind; if (Number.isInteger(q.page)) f.page = q.page; if (Number.isFinite(q.ps)) f.ps = q.ps; GROUPS.forEach(g => { f.lock[g[0]] = !!q.lock?.[g[0]]; }); f.D = cleanD(q.D); f.shelf = (Array.isArray(q.shelf) ? q.shelf : []).map((s, i) => ({ id: Number.isInteger(s.id) ? s.id : i+1, name: String(s.name || '').slice(0, 30), D: cleanD(s.D) })); f.n = Math.max(1, ...f.shelf.map(s => s.id+1), Number.isInteger(q.n) ? q.n : 1); S = f; return true; }
 $('openFile').onchange = async ev => { const f = ev.target.files[0]; ev.target.value = ''; if (!f) return; const old = [B, S]; try { if (!accept(JSON.parse(await f.text()))) throw 0; ideas = []; back = []; hist = {}; cache.clear(); drawAll(); save(); say('作業の読み込み 完了'); } catch { [B, S] = old; say('読み込み失敗。対応ファイル：フォント工房の .json'); } };
+const kjReady = fetch('kaku-kanji.json').then(r => { if (!r.ok) throw 0; return r.json(); }).then(a => { const o = {}; for (const [c, ...b] of a) if (okBars(b)) o[c] = b; KJ = o; cache.clear(); if (S) { drawProof(); drawIdeas(); drawShelf(); drawEditor(); drawGrid(); } return true; }).catch(() => false);
 async function start(d) {
   try { const r = await fetch('kaku-base.json'); if (r.ok) { const b = await r.json(); if (okBase(b)) B = b; } } catch {}
   let q = d?.S; if (!q) { try { q = await rd(); } catch {} }
