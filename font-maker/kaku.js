@@ -59,8 +59,8 @@ function place(all, B, P, wide = P.w) {
   const rm = P.cap ? room(all, B) : null, kx = Math.min(1, wide / (B.box[2]-B.box[0])), ky = Math.min(1, P.ht / (B.box[3]-B.box[1])), most = (b, hz) => { if (!rm) return 1e9; const [w, g] = rm[all.indexOf(b)], k = hz ? kx : ky; return w*k + Math.max(0, g*k-38); }, R = placeBars(bars, B, P, wide, bars.map(b => most(b, b[0])));
   const [L, Bt, Rt, Tp] = B.box, oy = (Bt+Tp)/2 - P.ht/2, cap = (r, w) => rate(P, r, w);
   const node = (k, old, v) => { let n = 0, s = 0; bars.forEach((b, i) => { if (b[0] === k && Math.abs(b[1]-old) < 14) { s += k ? (R[i][0]+R[i][2])/2 : (R[i][1]+R[i][3])/2; n++; } }); return n ? s/n : v; };
-  D.forEach(b => { const [, x0, y0, x1, y1, w, flip] = b; let V = B.v*w*cap(P.v/B.v, w), H = B.h*w*cap(P.h/B.h, w); const steep = level(x1-x0, y1-y0, flip), q0 = diag(x0, y0, x1, y1, B.v*w, B.h*w, flip), ow = steep ? q0[1][0]-q0[0][0] : 0, ql = diag(x0, y0, x1, y1, V, H, flip), f = Math.min(1, most(b, steep) / (steep ? ql[1][0]-ql[0][0] : ql[1][1]-ql[0][1])), nw = steep ? ow * cap(P.v/B.v, w) * f : 0; V *= f; H *= f;
-    const X = x => node(1, x, nw/2 + (x-L-ow/2) / Math.max(1, Rt-L-ow) * (wide-nw)), Y = y => node(0, y, oy + warp((y-Bt)/(Tp-Bt), P.grav)*P.ht); const r = [0, 0, 0, 0, 2, V]; const e = [X(x0), Y(y0), X(x1), Y(y1)]; r.q = diag(...e, V, H, level(e[2]-e[0], e[3]-e[1]) !== steep); // 端の切り方は元のまま
+  D.forEach(b => { const [, x0, y0, x1, y1, w, flip] = b; let V = B.v*w*cap(P.v/B.v, w), H = B.h*w*cap(P.h/B.h, w); const steep = level(x1-x0, y1-y0, flip), q0 = diag(x0, y0, x1, y1, B.v*w, B.h*w, flip), ow = steep ? q0[1][0]-q0[0][0] : 0, ql = diag(x0, y0, x1, y1, V, H, flip), f = Math.min(1, most(b, steep) / (steep ? ql[1][0]-ql[0][0] : ql[1][1]-ql[0][1])), kw = P.cap ? 2 : 0; let nw = steep ? ow * cap(P.v/B.v, w) * f : 0; V *= f; H *= f;
+    const X = x => node(1, x, nw/2 + (x-L-ow/2) / Math.max(1, Rt-L-ow) * (wide-nw)), Y = y => node(0, y, oy + warp((y-Bt)/(Tp-Bt), P.grav)*P.ht); const r = [0, 0, 0, 0, 2, V]; let e = [X(x0), Y(y0), X(x1), Y(y1)]; for (let n = 0; n < kw && steep; n++) { const p = diag(...e, V, H, level(e[2]-e[0], e[3]-e[1]) !== steep); nw = p[1][0]-p[0][0]; e = [X(x0), Y(y0), X(x1), Y(y1)]; } /* 実際の幅で位置決め */ r.q = diag(...e, V, H, level(e[2]-e[0], e[3]-e[1]) !== steep); // 端の切り方は元のまま
     if (!steep) { const m = [Math.max(...r.q.map(q => q[1])) - oy-P.ht, Math.min(...r.q.map(q => q[1])) - oy], s = y0 >= Bt && y1 >= Bt && y0 <= Tp && y1 <= Tp ? Math.max(0, m[0]) + Math.min(0, m[1]) : 0; r.q = r.q.map(q => [q[0], q[1]-s]); } // 枠からのはみ出しを戻す
     if (P.cap) { const xs = r.q.map(q => q[0]), s = x0 >= L && x1 >= L && x0 <= Rt && x1 <= Rt ? Math.max(0, Math.max(...xs)-wide-12) + Math.min(0, Math.min(...xs)+12) : 0; if (s) r.q = r.q.map(q => [q[0]-s, q[1]]); }
     R.push(r); });
@@ -75,16 +75,30 @@ function hidden(all, B) { // 線ごとの [始端の隠れ具合, 終端の隠�
   const Qd = all.map(b => quadOf(b, B)), o = all.map((b, i) => { const [[a, c], [d, e]] = axis(b, Qd[i]), row = []; let own = 0; for (let n = 0; n < NA; n++) { const t = (n+.5)/NA; let all1 = true; for (let m = 0; m < 5; m++) { const u = .06 + .22*m, x = (a[0]*(1-u)+c[0]*u)*(1-t) + (d[0]*(1-u)+e[0]*u)*t, y = (a[1]*(1-u)+c[1]*u)*(1-t) + (d[1]*(1-u)+e[1]*u)*t; if (!Qd.some((q, j) => j !== i && inQ(q, x, y))) { own++; all1 = false; } } row.push(all1); } let s = 0, z = 0; while (s < NA && row[s]) s++; while (z < NA && row[NA-1-z]) z++; return [s/NA, z/NA, own/NA/5]; });
   if (hidC.size > 9000) hidC.clear(); hidC.set(key, o); return o;
 }
+const apart = (p, q, m) => [p, q].some(k => k.some((a, i) => { const b = k[(i+1) % 4], l = hyp(b[0]-a[0], b[1]-a[1]) || 1, n = [(b[1]-a[1])/l, (a[0]-b[0])/l], s = z => z.map(v => v[0]*n[0]+v[1]*n[1]), x = s(p), y = s(q); return Math.min(...x) > Math.max(...y)+m || Math.min(...y) > Math.max(...x)+m; })); // 四角形どうしが離れているか
+// 元の太さでつながっていた線が離れたら、端を相手まで延長
+function link(all, B, R, qs, drop) {
+  const n = all.length, Q0 = all.map(b => quadOf(b, B)), T0 = all.map((_, i) => all.map((_, j) => i !== j && !apart(Q0[i], Q0[j], 2))), near = (i, j) => T0[i][j] || all.some((_, k) => drop[k] && T0[i][k] && T0[k][j]);
+  for (let round = 0; round < 12; round++) { const g = all.map((_, i) => i), top = i => { while (g[i] !== i) i = g[i]; return i; }; for (let i = 0; i < n; i++) for (let j = 0; j < i; j++) if (!drop[i] && !drop[j] && top(i) !== top(j) && !apart(qs[i], qs[j], 0)) g[top(i)] = top(j);
+    let best = null; for (let i = 0; i < n; i++) { if (drop[i]) continue; for (let e = 0; e < 2; e++) { const A = axis(all[i], qs[i]), mid = p => [(p[0][0]+p[1][0])/2, (p[0][1]+p[1][1])/2], p = mid(A[e]), z = mid(A[1-e]), len = hyp(p[0]-z[0], p[1]-z[1]) || 1, u = [(p[0]-z[0])/len, (p[1]-z[1])/len];
+      for (let j = 0; j < n; j++) { if (j === i || drop[j] || top(i) === top(j) || !near(i, j)) continue; const max = Math.min(best ? best.d : 1e9, all[j].at(all[j][0] === 2 ? 5 : 4) * (all[j][0] ? B.v : B.h) + 12); for (let d = 2; d < max; d += 3) if (inQ(qs[j], p[0]+u[0]*d, p[1]+u[1]*d)) { best = { d, i, e, u, t: Math.min(R[j][5]*.45, 40) }; break; } } } }
+    if (!best) break; const { i, e, u } = best, d = best.d + best.t, k = (all[i][0] === 0 ? [[0, 3], [1, 2]] : [[0, 1], [3, 2]])[e]; qs[i] = qs[i].map((p, m) => k.includes(m) ? [p[0]+u[0]*d, p[1]+u[1]*d] : p.slice()); }
+}
 function neat(all, B, R) {
   const hid = hidden(all, B), qs = R.map(r => r.q || [[r[0], r[1]], [r[2], r[1]], [r[2], r[3]], [r[0], r[3]]]), drop = all.map(() => false), size = all.map((b, i) => { const [a, c] = axis(b, qs[i]); return [hyp(c[0][0]-a[0][0], c[0][1]-a[0][1]), R[i][5]]; });
+  const Q0 = all.map(b => quadOf(b, B)), within = (i, j) => { const [a, c] = axis(all[i], Q0[i]); let n = 0; for (let k = 0; k < 12; k++) { const f = (k+.5)/12; if (inQ(Q0[j], ...[0, 1].map(z => (a[0][z]+a[1][z])/2*(1-f) + (c[0][z]+c[1][z])/2*f))) n++; } return n >= 10; }; // 元の太さで相手の内側にある線
+  const area0 = i => C.Clipper.Area(toC(Q0[i]))/Q/Q;
   all.forEach((b, i) => { // 外す線：1本の平行な線にほぼ重なる短い線、どこにも触れない小さなすき間埋め
     const [a, c] = axis(b, qs[i]), [l, t] = size[i], ex = i => { const [a, c] = axis(all[i], qs[i]), l = size[i][0] || 1; return [(c[0][0]-a[0][0])/l, (c[0][1]-a[0][1])/l]; }, u = ex(i), own = hid[i][2] * l * b.at(b[0] === 2 ? 5 : 4) * (b[0] ? B.v : B.h);
     const pt = n => { const f = (n+.5)/12; return [(a[0][0]+a[1][0])/2*(1-f)+(c[0][0]+c[1][0])/2*f, (a[0][1]+a[1][1])/2*(1-f)+(c[0][1]+c[1][1])/2*f]; };
-    const on = j => { let n = 0; for (let k = 0; k < 12; k++) if (inQ(qs[j], ...pt(k))) n++; return n; }; if (hid[i][2] < .5 && all.some((_, j) => { if (j === i || drop[j] || size[j][0] < l) return false; const v = ex(j); return Math.abs(u[0]*v[0]+u[1]*v[1]) > .97 && on(j) >= 8; })) drop[i] = true;
+    const on = j => { let n = 0; for (let k = 0; k < 12; k++) if (inQ(qs[j], ...pt(k))) n++; return n; }; if (hid[i][2] < .5 && all.some((_, j) => { if (j === i || drop[j] || size[j][0] < l) return false; const v = ex(j); return Math.abs(u[0]*v[0]+u[1]*v[1]) > .97 && (on(j) >= 8 || hid[i][2] < .45 && within(i, j)); })) drop[i] = true;
+    else if (b[0] === 2 && hid[i][2] < .12 && l < 330) drop[i] = true; // 斜めの補い線
+    else if (area0(i) < 5200 && hid[i][2] < .9) drop[i] = true; // ごく小さい補い
     else if (hid[i][2] < .7 && own < 7000 && !all.some((_, j) => j !== i && clip(AND, [toC(qs[i])], [toC(qs[j])]).length)) drop[i] = true; });
   all.forEach((b, i) => { if (drop[i]) return; [0, 1].forEach(e => { const h = hid[i][e]; if (h < 2.5/NA || h > .97) return; const A = axis(b, qs[i]), mid = p => [(p[0][0]+p[1][0])/2, (p[0][1]+p[1][1])/2], p0 = mid(A[e]), p1 = mid(A[1-e]), len = hyp(p1[0]-p0[0], p1[1]-p0[1]), th = R[i][5]; let at = -1; const st = Math.max(1, len*h/60);
       for (let d = 0; d <= len*h + th*.6; d += st) { const x = p0[0] + (p1[0]-p0[0])*d/len, y = p0[1] + (p1[1]-p0[1])*d/len; if (qs.some((q, j) => j !== i && !drop[j] && inQ(q, x, y))) { at = d; break; } }
       if (at < th*.35 || at > len*.8) return; const f = at/len, k = b[0] === 1 ? [[0, 1], [3, 2]] : b[0] === 0 ? [[0, 3], [1, 2]] : [[0, 1], [3, 2]]; const q = qs[i].map(p => p.slice()); k[e].forEach((v, n) => { const w = k[1-e][n]; q[v] = [qs[i][v][0] + (qs[i][w][0]-qs[i][v][0])*f, qs[i][v][1] + (qs[i][w][1]-qs[i][v][1])*f]; }); qs[i] = q; }); });
+  link(all, B, R, qs, drop);
   // 斜めの線の端：隠れていた端は、つながる相手の中心線で切る（とげ防止）
   all.forEach((b, i) => { if (drop[i] || b[0] !== 2) return; [0, 1].forEach(e => { if (hid[i][e] < 1.5/NA) return; const ks = [[0, 1], [3, 2]], q = qs[i], m = [0, 1].map(z => (q[ks[e][0]][z]+q[ks[e][1]][z])/2);
       for (let j = 0; j < all.length; j++) { if (j === i || drop[j] || !inQ(qs[j], ...m)) continue; const [s, t] = axis(all[j], qs[j]), c = [(s[0][0]+s[1][0])/2, (s[0][1]+s[1][1])/2], d = [(t[0][0]+t[1][0])/2-c[0], (t[0][1]+t[1][1])/2-c[1]]; const nq = q.map(p => p.slice()); let ok = true; ks[e].forEach((v, n) => { const w = ks[1-e][n], u = [q[w][0]-q[v][0], q[w][1]-q[v][1]], det = u[0]*d[1]-u[1]*d[0]; if (Math.abs(det) < hyp(...u)*hyp(...d)*.3) { ok = false; return; } const f = ((c[0]-q[v][0])*d[1]-(c[1]-q[v][1])*d[0])/det; if (f > .5 || f < -.5) { ok = false; return; } nq[v] = [q[v][0]+u[0]*f, q[v][1]+u[1]*f]; if (!inQ(qs[j], ...nq[v])) ok = false; }); if (ok) { qs[i] = nq; break; } } }); });
@@ -128,8 +142,9 @@ function joints(polys, P, V, H) {
   const cs = P.cs, share = cs === 'round' ? .96 : .58;
   out.forEach(q => { q.st = q.ax ? cs : cs === 'round' ? 'round' : 'cut'; const f = q.ax ? 1 : Math.min(1, Math.tan(q.turn/2)); q.a = q.b = q.mate && cs !== 'square' ? P.cr*f : 0; });
   // 内側の角の上限：近くの線に触れない大きさ
-  const pts = []; if (cs !== 'square') vs.forEach(q => { const n = Math.min(40, Math.ceil(q.lb/24)); for (let i = 0; i < n; i++) pts.push([q.v[0]+q.w[0]*q.lb*i/n, q.v[1]+q.w[1]*q.lb*i/n]); });
-  out.forEach(q => { const r = q.mate; if (!r || cs === 'square') return; const e = [-r.u[0], -r.u[1]], f = r.w, det = e[0]*f[1]-e[1]*f[0]; r.lim = 1e9; pts.forEach(p => { const d = [p[0]-r.v[0], p[1]-r.v[1]]; if (Math.abs(d[0]) > P.cr*2 || Math.abs(d[1]) > P.cr*2) return; let x = (d[0]*f[1]-d[1]*f[0])/det, y = (e[0]*d[1]-e[1]*d[0])/det; if (x < 3 || y < 3) return; x = Math.max(0, x-22); y = Math.max(0, y-22); r.lim = Math.min(r.lim, q.st === 'round' ? x+y+Math.sqrt(2*x*y) : q.st === 'step' ? Math.min(Math.max(x, 2*y), Math.max(2*x, y)) : q.st === 'scoop' ? hyp(x, y) : x+y); }); });
+  const pts = []; if (cs !== 'square' || P.fil) vs.forEach(q => { const n = Math.min(40, Math.ceil(q.lb/24)); for (let i = 0; i < n; i++) pts.push([q.v[0]+q.w[0]*q.lb*i/n, q.v[1]+q.w[1]*q.lb*i/n]); });
+  const limit = (r, st, R) => { const e = [-r.u[0], -r.u[1]], f = r.w, det = e[0]*f[1]-e[1]*f[0]; r.lim = 1e9; pts.forEach(p => { const d = [p[0]-r.v[0], p[1]-r.v[1]]; if (Math.abs(d[0]) > R*2 || Math.abs(d[1]) > R*2) return; let x = (d[0]*f[1]-d[1]*f[0])/det, y = (e[0]*d[1]-e[1]*d[0])/det; if (x < .5 || y < .5) return; x = Math.max(0, x-22); y = Math.max(0, y-22); r.lim = Math.min(r.lim, st === 'round' ? x+y+Math.sqrt(2*x*y) : st === 'step' ? Math.min(Math.max(x, 2*y), Math.max(2*x, y)) : st === 'scoop' ? hyp(x, y) : x+y); }); };
+  out.forEach(q => { if (q.mate && cs !== 'square') limit(q.mate, q.st, P.cr); });
   const inner = q => { const r = q.mate, h = Math.tan(q.turn/2), [tu, tw] = q.t, a = q.a, m = (tu+tw)/2; let x, y; // 入る側・出る側の切り取り
     if (q.st === 'round') { x = a - tw*h; y = a - tu*h; } else if (q.st === 'cut') x = y = a - .586*m*h; else if (q.st === 'step') x = y = a; else x = y = a - .3*m;
     const z = Math.min(1, r.lim / Math.max(x, y, 1)); x = Math.max(0, x*z); y = Math.max(0, y*z); [r.a, r.b] = [y, x]; r.st = q.st; };
@@ -137,7 +152,7 @@ function joints(polys, P, V, H) {
   if (cs !== 'square') for (let n = 0; n < 5; n++) { out.forEach(q => { if (q.mate) inner(q); }); vs.forEach(q => { q.f = 1; }); vs.forEach(q => { const r = q.nx, s = q.b + r.a, L = q.lb * (q.term || r.term ? .55 : share) * (q.b && r.a || cs !== 'round' ? 1 : .8); if (s > L) { const f = L/s; q.f = Math.min(q.f, f); r.f = Math.min(r.f, f); } }); vs.forEach(q => { q.a *= q.f; q.b *= q.f; });
     out.forEach(q => { if (!q.mate) return; const r = q.mate, h = Math.tan(q.turn/2), k = slack[q.st]*h, [x, y] = [r.b, r.a]; q.a = q.b = Math.min(q.a, q.b, x + k*q.t[1], y + k*q.t[0]); }); }
   out.forEach(q => { if (q.mate && cs !== 'square') { const r = q.mate, x = r.a, y = r.b; inner(q); r.a = Math.min(r.a, x); r.b = Math.min(r.b, y); } });
-  if (P.fil) inn.forEach(q => { if (!q.mate) { q.st = 'round'; q.a = q.b = Math.min(P.fil, q.la*.4, q.lb*.4); } });
+  if (P.fil) inn.forEach(q => { if (!q.mate) { q.st = 'round'; limit(q, 'round', P.fil); q.a = q.b = Math.min(P.fil, q.la*.4, q.lb*.4, q.lim); } });
   const o = polys.map(() => []); vs.forEach(q => { o[q.k][q.i] = [q.a, q.b, q.st || 'square']; o[q.k][q.i].end = q.end; }); return o;
 }
 function style(poly, P, V, H, J) { // J：角の組の計算結果 [入る側, 出る側, 形] // 直角の多角形の角と端に形をつける → 線分列
@@ -176,13 +191,36 @@ function style(poly, P, V, H, J) { // J：角の組の計算結果 [入る側, �
 const flat = c => { const o = [c.p]; let q = c.p; for (const s of c.s) { if (s.length === 1) o.push(s[0]); else for (let i = 1; i <= 14; i++) { const t = i/14, u = 1-t; o.push([0, 1].map(m => u*u*u*q[m] + 3*u*u*t*s[0][m] + 3*u*t*t*s[1][m] + t*t*t*s[2][m])); } q = s[s.length-1]; } return o; };
 const lines = P => P.map(un).map(p => ({ p: p[0], s: p.slice(1).map(v => [v]) }));
 
+// 太い線の重なりに隠れていて、細くすると消える横線（「話」の口の上など）。細い案だけに追加
+const impC = new Map();
+function implied(bars, B) {
+  const key = bars.join(';') + B.v + ',' + B.h, old = impC.get(key); if (old) return old;
+  const Qd = bars.map(b => toC(quadOf(b, B))), ink = clip(OR, Qd), fat = off(ink, 5, true), area = r => r.reduce((s, p) => s + C.Clipper.Area(p), 0)/Q/Q, box = (z, a, b, lo, hi) => rc(z ? [lo, a, hi, b] : [a, lo, b, hi]), o = [];
+  { const z = 0; // 向かい合う端が、ちょうど線1本分だけ重なる2本を探す
+    const T = z ? B.v : B.h, S = bars.map((b, i) => { if (b[0] !== 2) return b[0] === z ? null : [i, b[2], b[3]]; const y = [b[2-z], b[4-z]].sort((a, b) => a-b); return y[1]-y[0] < Math.abs(b[3+z]-b[1+z])*.8 ? null : [i, ...y]; }).filter(Boolean);
+    for (const [i, a0, hi] of S) for (const [j, lo, b1] of S) { if (i === j || hi-lo < T*(z ? .58 : .65) || hi-lo > T*(z ? 1.13 : 1.35) || b1 < hi+30 || a0 > lo-30) continue;
+      const ext = k => { const v = clip(AND, [Qd[k]], [box(z, -300, 1500, lo, hi)]).flat().map(p => (z ? p.Y : p.X)/Q); return [Math.min(...v), Math.max(...v)]; }, m = ext(i), n = ext(j); if (Math.min(m[1], n[1]) - Math.max(m[0], n[0]) > Math.min(m[1]-m[0], n[1]-n[0])*.6) continue;
+      const a = Math.min(m[0], n[0]), b = Math.max(m[1], n[1]); if (area(clip(SUB, [box(z, a+3, b-3, lo+2, hi-2)], ink)) > (b-a)*(hi-lo)*.08 || clip(AND, [box(z, a, b, lo+6, hi-6)], fat).filter(p => C.Clipper.Area(p)/Q/Q > 1500).length > 1) continue; /* 完全に離れた2本は対象外 */ o.push({ z, c: (lo+hi)/2, a, b, t: hi-lo }); } }
+  for (let hit = true; hit;) { hit = false; for (let i = 0; i < o.length && !hit; i++) for (let j = 0; j < i && !hit; j++) { const p = o[i], r = o[j]; if (p.z === r.z && Math.abs(p.c-r.c) < 20 && Math.min(p.b, r.b) > Math.max(p.a, r.a)) { r.a = Math.min(p.a, r.a); r.b = Math.max(p.b, r.b); o.splice(i, 1); hit = true; } } }
+  const has = r => { let n = 0; for (let k = 0; k < 20; k++) { const x = r.a + (r.b-r.a)*(k+.5)/20; if (bars.some(b => { if (b[0] === r.z) return Math.abs(b[1]-r.c) < (b[4]*(r.z ? B.v : B.h) + r.t)*.31 && b[2] <= x && b[3] >= x; if (b[0] !== 2) return false; const s = [b[1+r.z], b[3+r.z]], u = [b[2-r.z], b[4-r.z]]; if (Math.abs(s[1]-s[0]) < Math.abs(u[1]-u[0])*1.6) return false; const f = (x-s[0])/(s[1]-s[0]); return f >= -.05 && f <= 1.05 && Math.abs(u[0]+(u[1]-u[0])*f - r.c) < r.t*.75; })) n++; } return n >= 10; }; // すでに線がある所は除外
+  const out = o.filter(r => !has(r)).map(r => [r.z, r.c, r.a, r.b, Math.min(1, r.t/(r.z ? B.v : B.h))]); if (impC.size > 9000) impC.clear(); impC.set(key, out); return out;
+}
+// 斜めの線が、つながる相手の反対側へ突き出した小さなとげを削る
+function thorns(R, ink) {
+  const Rc = R.map(rc), cnt = I => [I.filter(p => C.Clipper.Area(p) > 0).length, I.filter(p => C.Clipper.Area(p) < 0).length];
+  R.forEach((r, i) => { if (!r.q) return; const D = clip(SUB, [Rc[i]], clip(OR, Rc.filter((_, j) => j !== i))).filter(p => C.Clipper.Area(p) > 0).sort((a, b) => C.Clipper.Area(b)-C.Clipper.Area(a)); const lim = Math.min(3000, r[5]*r[5]*.45)*Q*Q;
+    D.slice(1).forEach(p => { if (C.Clipper.Area(p) > lim) return; const ends = [[0, 1], [3, 2]].flatMap(k => k.map(n => r.q[n])); if (!p.some(v => ends.some(e => hyp(v.X/Q-e[0], v.Y/Q-e[1]) < 2))) return; const N = clip(SUB, ink, off([p], .3, true)); if (cnt(N).join() === cnt(ink).join()) ink = N; }); });
+  return ink;
+}
 function build(bars, B, P, opt = {}) {
   if (!bars || !bars.length) return { c: [], adv: Math.round(P.w * 10/9) + P.track, dx: 0 };
   if (opt.fit) P = { ...P, cap: 1 };
-  let R = place(bars, B, P), ink; if (P.cap && Math.min(P.v/B.v, P.h/B.h) < .8) { const N = neat([...bars.filter(b => b[0] < 2), ...bars.filter(b => b[0] === 2)], B, R.map(r => { const c = r.slice(); if (r.q) c.q = r.q; return c; })), parts = R => clip(OR, R.map(rc)).filter(p => C.Clipper.Area(p) > 0).length; if (parts(N) <= parts(R)) R = N; } // 線が途切れるなら元のまま
+  const thin = P.cap && Math.min(P.v/B.v, P.h/B.h) < .8; if (thin) bars = bars.concat(implied(bars, B));
+  let R = place(bars, B, P), ink; if (thin) { const N = neat([...bars.filter(b => b[0] < 2), ...bars.filter(b => b[0] === 2)], B, R.map(r => { const c = r.slice(); if (r.q) c.q = r.q; return c; })), parts = R => clip(OR, R.map(rc)).filter(p => C.Clipper.Area(p) > 0).length; if (parts(N) <= parts(R)) R = N; } // 線が途切れるなら元のまま
   if (P.fx === 'stencil') { const vs = R.filter(r => r[4] === 1), g = P.fa * .5; ink = clip(OR, clip(OR, vs.concat(R.filter(r => r.q)).map(rc)).concat(clip(SUB, clip(OR, R.filter(r => !r[4]).map(rc)), vs.map(r => rc([r[0]-g, r[1]-.01, r[2]+g, r[3]+.01]))))); }
   else ink = clip(OR, R.map(rc));
-  if (opt.fit && P.fx !== 'stencil') ink = off(off(ink, 4, true), -4, true); // 線の継ぎ目の細いすき間を閉じる
+  if (opt.fit && P.fx !== 'stencil') { if (P.v !== B.v || P.h !== B.h) ink = thorns(R, ink); ink = off(off(ink, 4, true), -4, true); // 線の継ぎ目の細いすき間を閉じる
+    if (P.v !== B.v || P.h !== B.h) ink = ink.filter(p => { const a = C.Clipper.Area(p)/Q/Q; return a > 0 || a < -1400 || p.every((v, i) => { const w = p[(i+1) % p.length]; return Math.min(Math.abs(v.X-w.X), Math.abs(v.Y-w.Y)) < 2*Q; }); }); } // 斜めの線の脇にできる、ごく小さい穴を埋める
   const mid = (k, z) => { const t = R.filter(r => r[4] === k).map(r => r[5]).sort((a, b) => a-b); return t.length ? t[t.length >> 1] : z; };
   // 漢字は線が細いので、角や加工の大きさも合わせて小さくする
   const V = opt.fit ? mid(1, P.v) : P.v, H = opt.fit ? mid(0, P.h) : P.h; if (opt.fit) { const q = Math.min(1, Math.max(V/P.v, H/P.h) * 1.1); P = { ...P, cr: P.cr*q, fil: P.fil*q }; if ('outline inline stencil shadow'.includes(P.fx)) P = { ...P, fa: P.fa*q, fb: P.fb*q }; }
